@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Claude Code Privacy Guard</title>
+<title>CCPG: Claude Code Privacy Guard</title>
 <meta name="description" content="A Claude Code plugin that blocks secrets and PII in prompts, tool calls, files and tool output before they reach the model. Local only, no telemetry.">
-<meta property="og:title" content="Claude Code Privacy Guard">
+<meta property="og:title" content="CCPG: Claude Code Privacy Guard">
 <meta property="og:description" content="Stops Claude Code from reading your secrets, not just from you typing them.">
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="Claude Code Privacy Guard">
+<meta property="og:site_name" content="CCPG: Claude Code Privacy Guard">
 <meta property="og:locale" content="en_US">
 <meta property="og:url" content="https://datumbrain.github.io/claude-code-privacy-guard/">
 <meta property="og:image" content="https://datumbrain.github.io/claude-code-privacy-guard/assets/og.png">
@@ -18,7 +18,7 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Claude Code Privacy Guard: your agent reads more than you type.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Claude Code Privacy Guard">
+<meta name="twitter:title" content="CCPG: Claude Code Privacy Guard">
 <meta name="twitter:description" content="Stops Claude Code from reading your secrets, not just from you typing them.">
 <meta name="twitter:image" content="https://datumbrain.github.io/claude-code-privacy-guard/assets/og.png">
 <meta name="twitter:image:alt" content="Claude Code Privacy Guard: your agent reads more than you type.">
@@ -172,9 +172,10 @@ footer a:first-child { margin-left: 0; }
 
 <nav>
   <div class="wrap">
-    <a class="brand" href="#"><img src="assets/logo.png" alt="">Privacy Guard</a>
+    <a class="brand" href="#"><img src="assets/logo.png" alt="">CCPG</a>
     <ul>
       <li><a href="#paths">How it works</a></li>
+      <li><a href="#redaction">Redaction</a></li>
       <li><a href="#detects">Detection</a></li>
       <li><a href="#config">Config</a></li>
       <li><a href="#install">Install</a></li>
@@ -188,7 +189,7 @@ footer a:first-child { margin-left: 0; }
     <div>
       <div class="kicker">claude-code plugin / open source / local only</div>
       <h1>Your agent reads more than you <em>type</em>.</h1>
-      <p class="lede">One <code>cat .env</code> puts your credentials in the model's context. Privacy Guard checks every path a secret can take, prompts, tool calls, files and output, and blocks the leak before it reaches the AI.</p>
+      <p class="lede">One <code>cat .env</code> puts your credentials in the model's context. CCPG, the Claude Code Privacy Guard, checks every path a secret can take: prompts, tool calls, files and output. It blocks the leak before it reaches the AI, and redacts secrets out of whatever a command prints.</p>
       <div class="install">
         <div><span>&gt;</span><code id="cmd">/plugin marketplace add datumbrain/claude-code-privacy-guard</code></div>
         <button id="copy" type="button">Copy</button>
@@ -201,8 +202,9 @@ footer a:first-child { margin-left: 0; }
 
 <span class="t-dim">Read(.env)</span>
   <span class="t-red">Not run - permission denied</span>
-  Privacy Guard: .env usually holds credentials.
-  Reading it would put them into the conversation.
+  CCPG: Claude Code Privacy Guard - .env usually
+  holds credentials. Reading it would put them
+  into the conversation.
   Blocked rather than asked because this session
   is in <span class="t-amb">"auto"</span> permission mode, where a
   prompt would not reach you.
@@ -227,7 +229,7 @@ footer a:first-child { margin-left: 0; }
       </li>
       <li>
         <h3>Tool calls <code>PreToolUse</code></h3>
-        <p>The only point where a leak can still be prevented. Reading or grepping <code>.env</code>, SSH keys or cloud credential files, or a Bash command that prints them or dumps the environment, is stopped or put to you first.</p>
+        <p>The only point where a leak can still be prevented. Reading or grepping <code>.env</code>, SSH keys or cloud credential files, a Bash or <code>Monitor</code> command that prints them or dumps the environment, or an MCP tool that would read or upload them, is stopped or put to you first.</p>
       </li>
       <li>
         <h3>Files it reads <code>PreToolUse</code></h3>
@@ -241,6 +243,30 @@ footer a:first-child { margin-left: 0; }
   </div>
 </section>
 
+<section id="redaction">
+  <div class="wrap split">
+    <div>
+      <div class="label">Redaction</div>
+      <h2 class="big">What a command prints, Claude sees cleaned.</h2>
+      <p class="intro">Some leaks can't be predicted before a tool runs: a script that logs a token, <code>docker logs</code>, an MCP tool that returns a key. CCPG scans the output and swaps each secret for a marker before it reaches the model. The file on disk is never touched, and Claude is told never to write a marker back.</p>
+    </div>
+    <div class="term" aria-label="Example of redacted tool output">
+      <div class="term-bar"><i></i><i></i><i></i></div>
+<pre><span class="t-dim">Bash(cat config.yml)</span>
+  app:
+    port: 8080
+    database_url: <span class="t-grn">[REDACTED: Database Connection</span>
+<span class="t-grn">      String with Credentials]</span>/billing
+
+<span class="t-amb">CCPG: Claude Code Privacy Guard</span> redacted 1
+sensitive item(s) from Bash output before
+Claude saw them:
+  - Database Connection String with Credentials
+    post&hellip;5432</pre>
+    </div>
+  </div>
+</section>
+
 <section>
   <div class="wrap">
     <div class="facts">
@@ -249,7 +275,7 @@ footer a:first-child { margin-left: 0; }
       <div><b>0</b><span>network calls and no telemetry</span></div>
       <div><b>0</b><span>config needed to start</span></div>
     </div>
-    <div class="shot"><img src="assets/claude-code-privacy-guard-ss.svg" alt="Privacy Guard blocking a prompt in Claude Code" loading="lazy"></div>
+    <div class="shot"><img src="assets/claude-code-privacy-guard-ss.svg" alt="CCPG blocking a prompt in Claude Code" loading="lazy"></div>
   </div>
 </section>
 
@@ -265,7 +291,7 @@ footer a:first-child { margin-left: 0; }
           <li><b>Cloud</b> AWS, GCP service accounts, Azure client secrets</li>
           <li><b>Source hosts</b> GitHub and GitLab tokens, npm access tokens</li>
           <li><b>Services</b> Slack, Stripe, Twilio, SendGrid</li>
-          <li><b>Connection strings</b> Postgres, MySQL, MongoDB, Redis, AMQP with inline credentials, SQLAlchemy URLs included</li>
+          <li><b>Connection strings</b> Postgres, MySQL, MongoDB, Redis, AMQP with inline credentials, SQLAlchemy URLs included. Templates like <code>${DB_PASSWORD}</code> and placeholders like <code>postgres:postgres@localhost</code> stay quiet</li>
           <li><b>Keys</b> SSH, PEM and PGP private keys (even cut off), JWTs, bearer tokens, <code>.env</code> and in-code assignments</li>
           <li><b>High-entropy tokens</b> only after a keyword like <code>token:</code> or <code>password</code>, so SHAs and UUIDs stay quiet</li>
         </ul>
@@ -273,7 +299,7 @@ footer a:first-child { margin-left: 0; }
       <div>
         <h3>Personal information</h3>
         <ul>
-          <li><b>Email addresses</b> on by default. Documentation domains such as <code>example.com</code>, git remotes and <code>logo@2x.png</code> are never flagged</li>
+          <li><b>Email addresses</b> on by default in prompts. In tool calls they never block a read or warn about <code>git log</code>, unless you set <code>toolGuard.emails</code>. Documentation domains such as <code>example.com</code>, git remotes and <code>logo@2x.png</code> are never flagged</li>
           <li><b>Credit cards</b> opt in. Luhn checksum, real issuer prefix, matching length</li>
           <li><b>US SSNs</b> opt in. Dashed format, invalid area, group and serial rejected</li>
           <li><b>Phone numbers</b> opt in. E.164 and US formats checked against numbering rules</li>
@@ -286,7 +312,7 @@ footer a:first-child { margin-left: 0; }
 
 <section>
   <div class="wrap">
-    <div class="label">Modes</div>
+    <div class="label">Prompt modes</div>
     <h2 class="big">Block, redact, or warn.</h2>
     <div class="modes">
       <div class="mode"><code>block</code><h3>Default</h3><p>Rejects the prompt outright. The sensitive data never reaches the AI.</p></div>
@@ -316,6 +342,7 @@ footer a:first-child { margin-left: 0; }
   "toolGuard": {
     "preToolUse": "ask",
     "postToolUse": "redact",
+    "emails": "off",
     "sensitivePaths": ["secrets/**"],
     "allowedPaths": [".env.test"]
   }
