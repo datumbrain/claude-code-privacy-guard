@@ -920,6 +920,8 @@ function redactOutput(
     contextParts.push(
       `Privacy Guard redacted ${redacted.length} sensitive value(s) from the ${tool} output (${titles}). ` +
         'The [REDACTED: ...] markers stand for real values: do not guess or reconstruct them. ' +
+        'Never write a marker into a file or command, because that would overwrite the real value: ' +
+        'when editing such a file, change only the text around the markers and never rewrite the whole file. ' +
         'If the user needs you to work with the exact value, they can allow the path with "toolGuard.allowedPaths" in .privacy-guard.json.'
     );
   }
