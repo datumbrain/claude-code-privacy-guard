@@ -79,6 +79,8 @@ function normalizeToolGuard(value) {
         out.preToolUse = v.preToolUse;
     if (v.postToolUse === 'warn' || v.postToolUse === 'off')
         out.postToolUse = v.postToolUse;
+    if (v.emails === 'off' || v.emails === 'warn' || v.emails === 'guard')
+        out.emails = v.emails;
     const strings = (x) => (Array.isArray(x) ? x.filter((s) => typeof s === 'string' && s.length > 0) : undefined);
     const sensitive = strings(v.sensitivePaths);
     if (sensitive)
@@ -90,7 +92,7 @@ function normalizeToolGuard(value) {
         out.maxScanBytes = Math.floor(v.maxScanBytes);
     }
     for (const key of Object.keys(v)) {
-        if (!['enabled', 'preToolUse', 'postToolUse', 'sensitivePaths', 'allowedPaths', 'maxScanBytes'].includes(key)) {
+        if (!['enabled', 'preToolUse', 'postToolUse', 'emails', 'sensitivePaths', 'allowedPaths', 'maxScanBytes'].includes(key)) {
             console.warn(`Privacy Guard: unknown toolGuard key "${key}" - check for a typo`);
         }
     }

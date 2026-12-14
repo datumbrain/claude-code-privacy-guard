@@ -136,7 +136,7 @@ export class PrivacyScanner {
     /**
      * Scan text for sensitive data
      */
-    scan(text) {
+    scan(text, options = {}) {
         this.counterMap.clear();
         const findings = [];
         // Only the first maxScanLength characters are run through the rule
@@ -160,7 +160,7 @@ export class PrivacyScanner {
         // Sort findings by position
         kept.sort((a, b) => a.startIndex - b.startIndex);
         // Resolve overlaps so the same span is not redacted or counted twice
-        const mergedFindings = this.mergeOverlappingFindings(kept);
+        const mergedFindings = this.mergeOverlappingFindings(kept, new Set(options.yieldingRuleIds));
         // Generate redacted text
         const redactedText = this.redactText(scannedText, mergedFindings) + unscannedTail;
         // Calculate risk metrics
@@ -240,10 +240,11 @@ export class PrivacyScanner {
     /**
      * Resolve overlapping findings so a single span is never redacted or counted
      * more than once (e.g. a Bearer token that wraps an inner JWT). Findings are
-     * assumed sorted by startIndex. When two overlap, keep the wider span; on an
-     * equal span keep the higher severity; drop the other.
+     * assumed sorted by startIndex. When two overlap, a yielding rule loses;
+     * otherwise keep the wider span; on an equal span keep the higher severity;
+     * drop the other.
      */
-    mergeOverlappingFindings(findings) {
+    mergeOverlappingFindings(findings, yielding) {
         if (findings.length <= 1)
             return findings;
         const severityRank = {
@@ -258,9 +259,12 @@ export class PrivacyScanner {
             if (prev && finding.startIndex < prev.endIndex) {
                 const prevSpan = prev.endIndex - prev.startIndex;
                 const curSpan = finding.endIndex - finding.startIndex;
-                const preferCurrent = curSpan > prevSpan ||
-                    (curSpan === prevSpan &&
-                        severityRank[finding.severity] > severityRank[prev.severity]);
+                const prevYields = yielding.has(prev.ruleId);
+                const curYields = yielding.has(finding.ruleId);
+                const preferCurrent = prevYields !== curYields
+                    ? prevYields
+                    : curSpan > prevSpan ||
+                        (curSpan === prevSpan && severityRank[finding.severity] > severityRank[prev.severity]);
                 if (preferCurrent) {
                     kept[kept.length - 1] = finding;
                 }
