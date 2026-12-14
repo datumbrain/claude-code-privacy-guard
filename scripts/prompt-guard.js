@@ -92,7 +92,7 @@ function noticeIfDisabled(sessionId) {
   console.log(
     JSON.stringify({
       systemMessage:
-        '🛡️ Privacy Guard is disabled ("enabled": false in .privacy-guard.json) - prompts are not being scanned.',
+        'CCPG: Claude Code Privacy Guard is disabled ("enabled": false in .privacy-guard.json) - prompts are not being scanned.',
     })
   );
 

@@ -1,17 +1,20 @@
-# Claude Code Privacy Guard
+# CCPG: Claude Code Privacy Guard
 
 <img src="./assets/logo.png" alt="Claude Code Privacy Guard Logo" align="right" height="80" />
 
 > 🛡️ Stops Claude Code from reading your secrets, not just from you typing them.
 
-A privacy-first plugin for Claude Code. Coding agents don't only see what you type: they read files and run commands on their own, and one `cat .env` puts your credentials in the model's context. Privacy Guard checks every path a secret can take - your prompts, the agent's tool calls, the files it reads, and the output it gets back - and **blocks** the leak before it reaches the AI. It keeps protecting in auto mode, where nobody is approving tool calls.
+A privacy-first plugin for Claude Code. Coding agents don't only see what you type: they read files and run commands on their own, and one `cat .env` puts your credentials in the model's context. CCPG (Claude Code Privacy Guard) checks every path a secret can take - your prompts, the agent's tool calls, the files it reads, and the output it gets back. It **blocks** the leak before it reaches the AI, and when a secret turns up in a command's output anyway, it **redacts** it before Claude sees it. It keeps protecting in auto mode, where nobody is approving tool calls.
+
+Every message it shows starts with `CCPG: Claude Code Privacy Guard`, so you always know which tool stopped something.
 
 ![Claude Code Privacy Guard Screenshot](./assets/claude-code-privacy-guard-ss.svg)
 
 ## Features
 
 - ✅ **Blocks prompts** containing secrets or PII before they're sent to Claude
-- ✅ **Guards tool calls** - stops Claude from reading `.env`, SSH keys, cloud credential files, or any file whose contents hold a secret, and from dumping the environment through Bash
+- ✅ **Guards tool calls** - stops Claude from reading `.env`, SSH keys, cloud credential files, or any file whose contents hold a secret, and from dumping the environment through Bash or `Monitor`
+- ✅ **Covers MCP tools** - file-reading, shell and file-upload MCP tools are checked by their arguments before they run, whatever the server
 - ✅ **Works in auto mode** - where a confirmation prompt would never reach you, it denies instead of asking
 - ✅ **Redacts tool output** - secrets in what `Bash`, `Read`, `Grep`, `WebFetch` and MCP tools return are replaced with `[REDACTED: ...]` before Claude sees them (`toolGuard.postToolUse`: `"redact"` default, `"warn"` or `"off"`). Needs a Claude Code that supports `updatedToolOutput`
 - ✅ **Broad detection** - about 200 rules from gitleaks plus code-focused checks (`.env` lines, high-entropy tokens), and opt-in card, SSN and phone detection
@@ -90,7 +93,7 @@ coding-focused. Each one is validated, not just pattern-matched:
 ### Prompts
 
 1. You type a prompt in Claude Code
-2. Privacy Guard intercepts it via a `UserPromptSubmit` hook
+2. CCPG intercepts it via a `UserPromptSubmit` hook
 3. Scans for sensitive data using regex patterns
 4. Reacts according to the configured `mode` (see [Block, Redact, or Warn?](#block-redact-or-warn) below) - by default, **blocks the prompt** if sensitive data is found
 5. Shows you exactly what was detected
@@ -101,14 +104,14 @@ Blocking relies on the `UserPromptSubmit` hook JSON protocol: the hook prints `{
 
 Prompts are only half the leak path: `Read` on `.env`, `cat ~/.aws/credentials`, or grep output full of tokens all put secrets into the conversation too. `scripts/tool-guard.js` handles two more hooks:
 
-- **`PreToolUse`** (`Read`, `Grep`, `Bash`, `Monitor`, MCP tools) - the only point where a leak can still be prevented. Privacy Guard asks for your permission (or denies, with `toolGuard.preToolUse: "deny"`) before the calls below. In `auto`, `bypassPermissions` and `dontAsk` permission modes Claude Code settles an "ask" without showing you a prompt, so there Privacy Guard denies instead, and the message says how to allow the file (`toolGuard.allowedPaths`). The calls it guards:
+- **`PreToolUse`** (`Read`, `Grep`, `Bash`, `Monitor`, MCP tools) - the only point where a leak can still be prevented. CCPG asks for your permission (or denies, with `toolGuard.preToolUse: "deny"`) before the calls below. In `auto`, `bypassPermissions` and `dontAsk` permission modes Claude Code settles an "ask" without showing you a prompt, so there CCPG denies instead, and the message says how to allow the file (`toolGuard.allowedPaths`). The calls it guards:
   - reading or grepping a credentials file: `.env`, `.env.*` (not `.env.example`/`.sample`/`.template`, or `.env.<env>.example` and the like), `*.pem`, `*.key`, `id_rsa*`/`id_ed25519*` (custom-named keys too, not `*.pub`), `.netrc`, `.npmrc`, `.git-credentials`, `.aws/credentials`, `.docker/config.json`, `.kube/config`, `service-account*.json`, and more;
   - reading any other file whose contents contain a secret (the first `maxScanBytes` of it are scanned with the same rules as prompts). Email addresses don't count unless `toolGuard.emails` is `"guard"`;
   - a Grep whose `path` is one of those files or whose `glob` targets them (`.env*`, `*.pem`), unless `output_mode` is `files_with_matches` or `count`, which print only file names and numbers;
   - a Bash command that prints one of those files (`cat .env`, `cat .env*`, `grep KEY .env`, `< .env`, `"$(cat .env)"`) or dumps the environment (`env`, `printenv`, bare `export`, `export -p`, `declare -p`). Commands that use a file without printing it (`source .env`, `ls .env`, `docker run --env-file .env`), commands that write one (`cat .env.example > .env`), search patterns that merely mention a path (`grep -rn ".env" src`, `jq .env app.json`) and heredoc text are left alone.
   - a `Monitor` command, checked exactly like a Bash command;
   - an MCP tool (`mcp__<server>__<tool>`, or `ReadMcpResourceTool`) whose arguments point at a credentials file or a secret-bearing file, or carry a command that prints one. This is decided by argument name, not by server: the top-level keys `path`, `paths`, `file`, `files`, `file_path`, `filepath`, `filename`, `source`, `relative_path` and `uri` (only `file://` URIs) are treated as paths, and `command`/`cmd` as shell commands. File-upload and publish tools are covered by the same path check, since the file leaves your machine. Tools whose name starts with `write`, `create`, `append`, `edit`, `move`, `rename`, `copy`, `delete`, `remove`, `mkdir`, `list` or `directory_tree` are not content-scanned, and writing a credentials file is allowed. At most the first 10 paths are content-scanned, and paths that do not exist locally are skipped.
-- **`PostToolUse`** (`Read`, `Grep`, `Bash`, `WebFetch`, MCP tools) - scans tool output. By default (`toolGuard.postToolUse: "redact"`) detected values are replaced with `[REDACTED: <type>]` markers before Claude sees the output: Privacy Guard returns a copy of the tool response with only the string values rewritten (same keys, types and array lengths), through `updatedToolOutput`. You are told what was redacted, and Claude is told the markers stand for real values it must not guess. Values that can't be located in a single output field, image output, and any internal error fall back to a warning (so you can rotate what leaked). `"warn"` keeps the old warn-only behaviour; `"off"` disables it. Redaction needs a Claude Code version that supports `updatedToolOutput` (verified on 2.1.346); older versions ignore the field and show the original output.
+- **`PostToolUse`** (`Read`, `Grep`, `Bash`, `WebFetch`, MCP tools) - scans tool output. By default (`toolGuard.postToolUse: "redact"`) detected values are replaced with `[REDACTED: <type>]` markers before Claude sees the output: CCPG returns a copy of the tool response with only the string values rewritten (same keys, types and array lengths), through `updatedToolOutput`. You are told what was redacted, and Claude is told the markers stand for real values it must not guess. Values that can't be located in a single output field, image output, and any internal error fall back to a warning (so you can rotate what leaked). `"warn"` keeps the old warn-only behaviour; `"off"` disables it. Redaction needs a Claude Code version that supports `updatedToolOutput` (verified on 2.1.346); older versions ignore the field and show the original output.
 
 Both hooks fail open: an internal error never blocks your tools.
 
@@ -123,7 +126,7 @@ My API key is sk-proj-1234567890abcdefghij and email is john@acme-corp.io
 
 **Result:**
 ```
-🛡️ Privacy Guard blocked this prompt
+CCPG: Claude Code Privacy Guard blocked this prompt
 
 Found 2 sensitive item(s):
   - OpenAI API Key (openai-api-key): sk-p…ghij
@@ -145,14 +148,35 @@ To always allow this exact value, add it to "allowedValues" (or a matching regex
 ```
 Read(.env)
   Not run · permission denied
-  Privacy Guard: .env usually holds credentials. Reading it would put them
-  into the conversation. Blocked rather than asked because this session is
+  CCPG: Claude Code Privacy Guard - .env usually holds credentials. Reading
+  it would put them into the conversation. Blocked rather than asked because this session is
   in "auto" permission mode, where a confirmation prompt would not reach you.
   To allow it, add the path to "toolGuard.allowedPaths" in .privacy-guard.json,
   or switch to the default permission mode and retry.
 ```
 
 In the default permission mode you get Claude Code's normal permission prompt instead, with the same reason, and you decide.
+
+### A command that prints a secret
+
+Some leaks can't be predicted before a tool runs: `python script.py`, `docker logs`, `grep -r KEY .` or an MCP tool that returns a token. CCPG scans the output and swaps each secret for a marker before Claude sees it.
+
+**Claude runs:** `cat config.yml`
+
+**What Claude sees:**
+```
+app:
+  port: 8080
+  database_url: [REDACTED: Database Connection String with Credentials]/billing
+```
+
+**What you see:**
+```
+CCPG: Claude Code Privacy Guard redacted 1 sensitive item(s) from Bash output before Claude saw them:
+  - Database Connection String with Credentials (database-connection-string-credentials): post…5432
+```
+
+Claude is also told that the markers stand for real values, that it must not guess them, and that it must never write a marker back into a file. The file on disk is never touched: only what Claude reads is redacted.
 
 
 ## Configuration
@@ -226,7 +250,7 @@ Every change saves automatically, and only the keys shown in the UI are rewritte
 
 The UI doesn't have controls for `toolGuard` or `piiProfile` yet; set those in the JSON file (see [Configuration](#configuration)). The UI leaves them untouched.
 
-It edits whichever `.privacy-guard.json` `ConfigLoader.findConfig` would resolve for the directory you run it from: an existing project-level config always wins, but if none exists anywhere up the directory tree it falls back to `~/.privacy-guard.json` - a systemwide default that applies to every project, since Privacy Guard is protecting you, not one repo. Run it from `~` (or any directory with no project-level config) to edit that global default; run it from inside a specific project to create or edit a project-level override instead. The page and console output both tell you which one you're editing.
+It edits whichever `.privacy-guard.json` `ConfigLoader.findConfig` would resolve for the directory you run it from: an existing project-level config always wins, but if none exists anywhere up the directory tree it falls back to `~/.privacy-guard.json` - a systemwide default that applies to every project, since CCPG is protecting you, not one repo. Run it from `~` (or any directory with no project-level config) to edit that global default; run it from inside a specific project to create or edit a project-level override instead. The page and console output both tell you which one you're editing.
 
 ## Development
 
@@ -246,7 +270,12 @@ echo '{"prompt":"my key is AKIAZ7QWERTYUIOPASDF"}' | node scripts/prompt-guard.j
 
 # Test the tool hook directly (prints an "ask" decision)
 echo '{"hook_event_name":"PreToolUse","tool_name":"Read","tool_input":{"file_path":".env"}}' | node scripts/tool-guard.js
+
+# Test the redaction directly (prints updatedToolOutput with a [REDACTED: ...] marker)
+echo '{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"cat config.yml"},"tool_response":{"stdout":"token: q8Zx3vL0pRt7NwB2kYh9Fd4JsMa6Ue1C","stderr":"","interrupted":false,"isImage":false}}' | node scripts/tool-guard.js
 ```
+
+To check redaction end to end, load your clone with `claude --plugin-dir .` (turn the installed plugin off first, so the two don't both run), ask Claude to `cat` a scratch file that holds a fake key, and ask it to repeat the output verbatim. It should answer with the `[REDACTED: ...]` marker, not the key.
 
 Claude Code runs a copy of the plugin cached per version under `~/.claude/plugins/cache/`, so local source changes don't affect your installed plugin until you release a new version and update (or load your clone with `claude --plugin-dir .`).
 
@@ -268,9 +297,9 @@ See [CONTRIBUTING.md](./CONTRIBUTING.md) for how to add a detection rule and the
 
 ## Limitations
 
-Privacy Guard reduces accidental leaks; it is not a sandbox. Worth knowing:
+CCPG reduces accidental leaks; it is not a sandbox. Worth knowing:
 
-- **Tool output redaction has limits.** The tool has already run, so its side effects remain, and telemetry such as OpenTelemetry spans captures the original output before the hook runs. Only the first `maxScanBytes` of the output are scanned. A value split across output fields is only warned about, and images are not scanned. Older Claude Code versions without `updatedToolOutput` support show the original output.
+- **Tool output redaction has limits.** The tool has already run, so its side effects remain, and telemetry such as OpenTelemetry spans captures the original output before the hook runs. Only the first `maxScanBytes` of the output are scanned. A value split across output fields is only warned about, and images are not scanned. Older Claude Code versions without `updatedToolOutput` support show the original output. Claude only sees the redacted text, so when it edits a file that holds a redacted value it has to work around the marker: the value on disk stays intact, but check the diff, because an edit next to a marker can still disturb the formatting around it.
 - **File contents are only pre-scanned for `Read`.** For Bash, the guard checks which files a command reads and whether it dumps the environment, but it can't know what an arbitrary program will print (`python script.py`, `grep -r KEY .`). Those cases are caught after the run by `PostToolUse`, which redacts the output.
 - **MCP coverage is by argument name.** A server that names its path argument something else, or nests it inside another object, is not pre-checked, though its output is still covered by `PostToolUse`. Commands sent to an already running process, and screenshots, are not checked either.
 - **The Bash check is not a full shell parser.** It handles quoting, redirection, pipes and `$(...)`, but a determined command can still get around it. It guards against an agent reading secrets by accident, not against someone trying to evade it.

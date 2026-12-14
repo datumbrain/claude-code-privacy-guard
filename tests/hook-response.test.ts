@@ -27,7 +27,7 @@ describe('buildHookResponse', () => {
     const result = scanWithFinding();
     const response = buildHookResponse(result, 'block');
     expect(response?.decision).toBe('block');
-    expect(response?.reason).toContain('Privacy Guard blocked this prompt');
+    expect(response?.reason).toContain('CCPG: Claude Code Privacy Guard blocked this prompt');
     expect(response?.reason).not.toContain('john@acme-corp.io');
     expect(response?.systemMessage).toBeUndefined();
   });

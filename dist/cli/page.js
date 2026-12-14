@@ -14,7 +14,7 @@ export function renderPage(rules, allowlists, settings, token, configPath, isGlo
 <html>
 <head>
 <meta charset="utf-8">
-<title>Privacy Guard - Rules &amp; Allowlists</title>
+<title>CCPG: Claude Code Privacy Guard - Rules &amp; Allowlists</title>
 <style>
   :root { color-scheme: light dark; }
   body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; margin: 0; padding: 2rem; max-width: 860px; margin-inline: auto; }
@@ -74,7 +74,7 @@ export function renderPage(rules, allowlists, settings, token, configPath, isGlo
 <body>
   <div class="brand">
     <img src="/logo.png" alt="Claude Code Privacy Guard logo">
-    <h1>Privacy Guard - Rules &amp; Allowlists</h1>
+    <h1>CCPG: Claude Code Privacy Guard - Rules &amp; Allowlists</h1>
   </div>
   <div class="subtitle">${escapeHtml(scopeLabel)}<br>Config: <code>${escapeHtml(configPath)}</code> - every change saves automatically</div>
 

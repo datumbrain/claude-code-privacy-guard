@@ -32,7 +32,7 @@ describe('disabled-by-config notice', () => {
     writeFileSync(path.join(cwd, '.privacy-guard.json'), JSON.stringify({ enabled: false }));
 
     const first = runHook('session-a', cacheDir, cwd);
-    expect(first?.systemMessage).toContain('Privacy Guard is disabled');
+    expect(first?.systemMessage).toContain('CCPG: Claude Code Privacy Guard is disabled');
 
     const second = runHook('session-a', cacheDir, cwd);
     expect(second).toBeNull();
@@ -45,7 +45,7 @@ describe('disabled-by-config notice', () => {
 
     runHook('session-b', cacheDir, cwd);
     const differentSession = runHook('session-c', cacheDir, cwd);
-    expect(differentSession?.systemMessage).toContain('Privacy Guard is disabled');
+    expect(differentSession?.systemMessage).toContain('CCPG: Claude Code Privacy Guard is disabled');
   });
 
   test('prompt still passes through unscanned while disabled', () => {

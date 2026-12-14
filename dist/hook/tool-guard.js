@@ -481,7 +481,7 @@ function preDecision(decision, reason, escalatedFrom) {
         hookSpecificOutput: {
             hookEventName: 'PreToolUse',
             permissionDecision: decision,
-            permissionDecisionReason: `Privacy Guard: ${reason}`,
+            permissionDecisionReason: `CCPG: Claude Code Privacy Guard - ${reason}`,
         },
     };
 }
@@ -780,12 +780,12 @@ function warnOutput(findings, tool, truncatedNote = '') {
         ? `${tool} output contained ${count} item(s) of personal data, and it is now in the conversation:`
         : `${tool} output contained ${count} sensitive item(s), and it is now in the conversation:`;
     const additionalContext = personal
-        ? `Privacy Guard detected ${count} personal data value(s) in the ${tool} output (${titles}). ` +
+        ? `CCPG (Claude Code Privacy Guard) detected ${count} personal data value(s) in the ${tool} output (${titles}). ` +
             'Do not copy these values into files, commits or messages unless the user asks for that.'
-        : `Privacy Guard detected ${count} secret or PII value(s) in the ${tool} output (${titles}). ` +
+        : `CCPG (Claude Code Privacy Guard) detected ${count} secret or PII value(s) in the ${tool} output (${titles}). ` +
             'Do not repeat, quote, log, or transmit these values. Refer to them only by name (for example "the API key in .env").';
     return {
-        systemMessage: `🛡️ Privacy Guard: ${headline}\n${findingsSummary(findings)}` +
+        systemMessage: `CCPG: Claude Code Privacy Guard - ${headline}\n${findingsSummary(findings)}` +
             (rotate ? '\nConsider rotating these credentials.' : '') +
             truncatedNote,
         hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext },
@@ -819,10 +819,10 @@ function redactOutput(input, findings, tool, truncatedNote) {
         })();
     const lines = [];
     if (redacted.length > 0) {
-        lines.push(`🛡️ Privacy Guard: redacted ${redacted.length} sensitive item(s) from ${tool} output before Claude saw them:\n${findingsSummary(redacted)}`);
+        lines.push(`CCPG: Claude Code Privacy Guard redacted ${redacted.length} sensitive item(s) from ${tool} output before Claude saw them:\n${findingsSummary(redacted)}`);
     }
     if (missed.length > 0) {
-        lines.push(`${redacted.length > 0 ? '' : '🛡️ Privacy Guard: '}Warning: ${missed.length} item(s) could not be redacted ` +
+        lines.push(`${redacted.length > 0 ? '' : 'CCPG: Claude Code Privacy Guard - '}Warning: ${missed.length} item(s) could not be redacted ` +
             `(they span several output fields) and are now in the conversation:\n${findingsSummary(missed)}` +
             (missed.some((f) => ROTATABLE_CATEGORIES.has(f.category)) ? '\nConsider rotating these credentials.' : ''));
     }
@@ -830,7 +830,7 @@ function redactOutput(input, findings, tool, truncatedNote) {
     const contextParts = [];
     if (redacted.length > 0) {
         const titles = [...new Set(redacted.map((f) => f.title))].join(', ');
-        contextParts.push(`Privacy Guard redacted ${redacted.length} sensitive value(s) from the ${tool} output (${titles}). ` +
+        contextParts.push(`CCPG (Claude Code Privacy Guard) redacted ${redacted.length} sensitive value(s) from the ${tool} output (${titles}). ` +
             'The [REDACTED: ...] markers stand for real values: do not guess or reconstruct them. ' +
             'Never write a marker into a file or command, because that would overwrite the real value: ' +
             'when editing such a file, change only the text around the markers and never rewrite the whole file. ' +
