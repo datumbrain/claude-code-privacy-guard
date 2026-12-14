@@ -676,6 +676,7 @@ describe('postToolUse "redact"', () => {
     expect(out?.systemMessage).toContain(maskMatch(KEY));
     for (const text of [out?.systemMessage, out?.hookSpecificOutput.additionalContext]) expect(text).not.toContain(KEY);
     expect(out?.hookSpecificOutput.additionalContext).toMatch(/do not guess or reconstruct/);
+    expect(out?.hookSpecificOutput.additionalContext).toMatch(/Never write a marker into a file/);
     expect(out?.hookSpecificOutput.additionalContext).toMatch(/allowedPaths/);
   });
 
