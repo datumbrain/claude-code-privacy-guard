@@ -3,7 +3,7 @@
 /**
  * Privacy Guard hook for PreToolUse and PostToolUse.
  *
- * PreToolUse (Read, Grep, Bash): asks (or denies, per config) before a tool
+ * PreToolUse (Read, Grep, Bash, Monitor, MCP file/command tools): asks (or denies, per config) before a tool
  * call that would put secrets into the conversation - reading a credentials
  * file, dumping the environment, or reading a file whose contents contain
  * secrets.
@@ -22,7 +22,7 @@ import { fileURLToPath } from 'url';
 import * as path from 'path';
 import { ConfigLoader } from '../dist/config/loader.js';
 import { buildScanner, getCacheDir, readPluginVersion } from '../dist/hook/setup.js';
-import { checkPostToolUse, checkPreToolUse, resolveToolGuardConfig } from '../dist/hook/tool-guard.js';
+import { checkPostToolUse, checkPreToolUse, preToolUseNeedsScan, resolveToolGuardConfig } from '../dist/hook/tool-guard.js';
 
 const DEBUG = process.env.PRIVACY_GUARD_DEBUG === '1';
 
@@ -77,6 +77,10 @@ try {
   }
   if (event === 'PreToolUse' && guard.preToolUse === 'off') process.exit(0);
   if (event === 'PostToolUse' && guard.postToolUse === 'off') process.exit(0);
+
+  // MCP and Monitor calls with nothing to check exit before the scanner (rule
+  // loading) is built, which keeps the common case near-free.
+  if (event === 'PreToolUse' && !preToolUseNeedsScan(input)) process.exit(0);
 
   const scanner = buildScanner({
     config,

@@ -21,6 +21,7 @@
  * it can be unit-tested without spawning the hook.
  */
 
+import * as os from 'os';
 import * as path from 'path';
 import { PrivacyScanner } from '../scanner/engine.js';
 import { Category, Finding, ToolGuardConfig } from '../types/findings.js';
@@ -524,6 +525,96 @@ function preDecision(decision: 'ask' | 'deny', reason: string, escalatedFrom?: s
   };
 }
 
+// --- PreToolUse: MCP tools and Monitor ---------------------------------------
+
+// Argument names that carry a file path, matched case-insensitively. Only
+// top-level keys are looked at: remote connectors pass large nested `params`
+// objects that must not be scanned.
+const MCP_PATH_KEYS = new Set(
+  [
+    'path', 'paths', 'file', 'files', 'file_path', 'filepath', 'filename',
+    'source', 'relative_path', 'uri',
+  ].map((k) => k.toLowerCase())
+);
+const MCP_COMMAND_KEYS = new Set(['command', 'cmd']);
+
+// Tools that never put existing file contents into the conversation. The
+// content scan is skipped for them. (list_ and directory_tree only show names.)
+const WRITE_ONLY_TOOL = /^(write|create|append|edit|move|rename|copy|delete|remove|mkdir|make_dir|list|directory_tree)/i;
+// Writing a credentials file is allowed, as with Bash today. Only these also
+// skip the sensitive-path check.
+const WRITE_ALLOWED_TOOL = /^(write|create|append|edit)/i;
+
+/** `file://` URI -> local path. Any other scheme is ignored (null). */
+function fileUriToPath(uri: string): string | null {
+  if (!/^file:\/\//i.test(uri)) return null;
+  try {
+    return decodeURIComponent(new URL(uri).pathname);
+  } catch {
+    return null;
+  }
+}
+
+export interface McpArgs {
+  paths: string[];
+  commands: string[];
+}
+
+/**
+ * Pull file paths and commands out of an MCP-style tool call by argument shape
+ * (not by server name). Decisions deliberately ignore `mcp_server`; trusting a
+ * server by its `source` is a possible future refinement.
+ */
+export function extractMcpArgs(toolInput: Record<string, unknown> | undefined): McpArgs {
+  const out: McpArgs = { paths: [], commands: [] };
+  if (!toolInput || typeof toolInput !== 'object') return out;
+  for (const [key, value] of Object.entries(toolInput)) {
+    const k = key.toLowerCase();
+    if (MCP_COMMAND_KEYS.has(k)) {
+      if (typeof value === 'string' && value) out.commands.push(value);
+    } else if (MCP_PATH_KEYS.has(k)) {
+      const items = Array.isArray(value) ? value : [value];
+      for (const item of items) {
+        if (typeof item !== 'string' || !item) continue;
+        if (k === 'uri') {
+          const p = fileUriToPath(item);
+          if (p) out.paths.push(p);
+        } else {
+          out.paths.push(item);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+function isMcpLikeTool(name: string | undefined): boolean {
+  return typeof name === 'string' && (name.startsWith('mcp__') || name === 'ReadMcpResourceTool');
+}
+
+/**
+ * Cheap pre-check for scripts/tool-guard.js: false when a PreToolUse call has
+ * nothing to check, so the hook can exit before loading rules and building the
+ * scanner. Read/Grep/Bash always need the full check.
+ */
+export function preToolUseNeedsScan(input: HookInput): boolean {
+  const name = input.tool_name;
+  if (name === 'Monitor') return typeof input.tool_input?.command === 'string';
+  if (isMcpLikeTool(name)) {
+    const args = extractMcpArgs(input.tool_input);
+    return args.paths.length > 0 || args.commands.length > 0;
+  }
+  return true;
+}
+
+const MAX_MCP_SCAN_PATHS = 10;
+
+function expandHome(p: string): string {
+  if (p === '~') return os.homedir();
+  if (p.startsWith('~/')) return path.join(os.homedir(), p.slice(2));
+  return p;
+}
+
 // --- PreToolUse ------------------------------------------------------------
 
 export function checkPreToolUse(
@@ -576,14 +667,86 @@ export function checkPreToolUse(
     const content = readFile(path.resolve(cwd, filePath), guard.maxScanBytes);
     if (content === null) return null;
     const findings = relevantFindings(content, 'pre', guard, scanner);
-    if (findings.length === 0) return null;
-    return decide(
-      `${filePath} contains ${findings.length} sensitive item(s). Reading it would put them into the conversation:\n${findingsSummary(findings)}\n` +
-        'Add the path to "toolGuard.allowedPaths" in .privacy-guard.json to stop asking for it.'
-    );
+    return contentScanDecision([{ label: filePath, findings }], decide);
+  }
+
+  if (input.tool_name === 'Monitor' && typeof toolInput.command === 'string') {
+    const why = bashExposureReason(toolInput.command, guard);
+    return why ? decide(`this command ${why}, which would put secrets into the conversation.`) : null;
+  }
+
+  if (isMcpLikeTool(input.tool_name)) {
+    return checkMcpTool(input.tool_name as string, toolInput, cwd, guard, scanner, readFile, decide);
   }
 
   return null;
+}
+
+/**
+ * Turn content-scan results (one entry per file) into a decision. Shared by the
+ * Read branch and the MCP branch so any content-level filtering added here
+ * applies to both. `who` is the subject of the sentence for the MCP case.
+ */
+function contentScanDecision(
+  scanned: Array<{ label: string; findings: Finding[] }>,
+  decide: (reason: string) => ToolHookOutput,
+  who?: string
+): ToolHookOutput | null {
+  const hits = scanned.filter((s) => s.findings.length > 0);
+  if (hits.length === 0) return null;
+  const hint = 'Add the path to "toolGuard.allowedPaths" in .privacy-guard.json to stop asking for it.';
+  if (!who) {
+    const { label, findings } = hits[0];
+    return decide(
+      `${label} contains ${findings.length} sensitive item(s). Reading it would put them into the conversation:\n${findingsSummary(findings)}\n${hint}`
+    );
+  }
+  const total = hits.reduce((n, h) => n + h.findings.length, 0);
+  const details = hits.map((h) => `${h.label}:\n${findingsSummary(h.findings)}`).join('\n');
+  return decide(
+    `${who} would read ${hits.map((h) => h.label).join(', ')}, containing ${total} sensitive item(s). That would put them into the conversation:\n${details}\n${hint}`
+  );
+}
+
+function checkMcpTool(
+  toolName: string,
+  toolInput: Record<string, unknown>,
+  cwd: string,
+  guard: Required<ToolGuardConfig>,
+  scanner: PrivacyScanner,
+  readFile: FileReader,
+  decide: (reason: string) => ToolHookOutput
+): ToolHookOutput | null {
+  const args = extractMcpArgs(toolInput);
+  if (args.paths.length === 0 && args.commands.length === 0) return null;
+
+  for (const command of args.commands) {
+    const why = bashExposureReason(command, guard);
+    if (why) return decide(`${toolName} would run a command that ${why}, which would put secrets into the conversation.`);
+  }
+
+  const shortName = toolName.slice(toolName.lastIndexOf('__') + 2);
+  const writeOnly = WRITE_ONLY_TOOL.test(shortName);
+  const writeAllowed = WRITE_ALLOWED_TOOL.test(shortName);
+
+  const toScan: Array<{ label: string; resolved: string }> = [];
+  for (const raw of args.paths) {
+    if (matchesAny(raw, guard.allowedPaths)) continue;
+    if (isSensitivePath(raw, guard) && !writeAllowed) {
+      return decide(`${toolName} would read or send ${raw}, which usually holds credentials.`);
+    }
+    if (!writeOnly && toScan.length < MAX_MCP_SCAN_PATHS) {
+      toScan.push({ label: raw, resolved: path.resolve(cwd, expandHome(raw)) });
+    }
+  }
+
+  const scanned: Array<{ label: string; findings: Finding[] }> = [];
+  for (const { label, resolved } of toScan) {
+    // A path that is not local (remote servers) or is a directory reads as null.
+    const content = readFile(resolved, guard.maxScanBytes);
+    if (content !== null) scanned.push({ label, findings: relevantFindings(content, 'pre', guard, scanner) });
+  }
+  return contentScanDecision(scanned, decide, toolName);
 }
 
 // --- PostToolUse -----------------------------------------------------------
