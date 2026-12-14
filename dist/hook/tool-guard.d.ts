@@ -9,10 +9,13 @@
  *   prevented. A tool call that targets a known-sensitive path, dumps the
  *   environment, or (for Read) points at a file whose contents contain
  *   secrets gets an "ask" (default) or "deny" permission decision.
- * - PostToolUse: the output is already in Claude's context by the time this
- *   runs (Claude Code does not let a hook rewrite a built-in tool's output),
- *   so it can only warn: a systemMessage tells the user what leaked so they
- *   can rotate it, and additionalContext asks Claude not to repeat the values.
+ * - PostToolUse: by default ("redact") the detected values are replaced with
+ *   [REDACTED: <title>] markers in a shape-preserving copy of the tool output,
+ *   returned as hookSpecificOutput.updatedToolOutput, so Claude never sees
+ *   them. Values that can't be located in a single string leaf, image output
+ *   and any internal error fall back to "warn": a systemMessage tells the user
+ *   what is now in the conversation so they can rotate it, and
+ *   additionalContext asks Claude not to repeat the values.
  *
  * Email addresses are not credentials and turn up in ordinary source files and
  * `git log`, so by default neither hook counts them (`toolGuard.emails`).
@@ -52,6 +55,8 @@ export interface ToolHookOutput {
         permissionDecision?: 'ask' | 'deny';
         permissionDecisionReason?: string;
         additionalContext?: string;
+        /** PostToolUse only: replaces the tool's output before Claude sees it. */
+        updatedToolOutput?: unknown;
     };
 }
 /** Reads up to `maxBytes` of a file, or returns null when it can't. */
