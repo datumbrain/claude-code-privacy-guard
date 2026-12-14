@@ -7,6 +7,7 @@ import * as fs from 'fs';
 import { createHash } from 'crypto';
 import safeRegex from 'safe-regex2';
 import { ENTROPY_RULE } from './entropy.js';
+import { isRealConnectionString } from './connection-string.js';
 
 interface ExternalRegexEntry {
   name: string;
@@ -306,7 +307,7 @@ export const BUILTIN_RULES: DetectionRule[] = [
   {
     id: 'database-connection-string-credentials',
     title: 'Database Connection String with Credentials',
-    description: 'Detects database URIs with an inline password (scheme://user:password@host) for postgres/mysql/mongodb/redis/amqp, including SQLAlchemy driver suffixes (postgresql+psycopg2://) and an empty user (redis://:password@host)',
+    description: 'Detects database URIs with an inline password (scheme://user:password@host) for postgres/mysql/mongodb/redis/amqp, including SQLAlchemy driver suffixes (postgresql+psycopg2://) and an empty user (redis://:password@host). Templated and local placeholder credentials are ignored.',
     severity: 'critical',
     category: 'secret',
     // Requires the ":password@" userinfo so credential-less URIs
@@ -318,6 +319,7 @@ export const BUILTIN_RULES: DetectionRule[] = [
     examples: ['postgres://user:EXAMPLEpassword@db.example.com:5432/mydb'],
     redactionStrategy: 'partial-mask',
     enabled: true,
+    validate: (match) => isRealConnectionString(match),
   },
   {
     id: 'generic-code-secret-assignment',
