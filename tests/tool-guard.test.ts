@@ -9,6 +9,7 @@ import { execFileSync } from 'child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { maskMatch } from '../src/hook/response';
 import { PrivacyScanner } from '../src/scanner/engine';
 import { BUILTIN_RULES } from '../src/scanner/detectors';
 import { getPiiRules } from '../src/scanner/pii';
@@ -214,12 +215,14 @@ describe('checkPreToolUse', () => {
   });
 });
 
+const warnGuard = resolveToolGuardConfig({ postToolUse: 'warn' });
+
 describe('checkPostToolUse', () => {
   const post = (tool_response: unknown, g = guard) =>
     checkPostToolUse({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_response }, g, scanner);
 
   test('warns the user and tells Claude not to repeat secrets found in output', () => {
-    const out = post({ stdout: 'AWS key AKIAIOSFODNN7EXAMPLE found', stderr: '' });
+    const out = post({ stdout: 'AWS key AKIAIOSFODNN7EXAMPLE found', stderr: '' }, warnGuard);
     expect(out?.systemMessage).toMatch(/AWS/);
     expect(out?.systemMessage).toMatch(/rotat/i);
     expect(out?.hookSpecificOutput.additionalContext).toMatch(/Do not repeat/);
@@ -256,8 +259,8 @@ describe('toolGuard.emails', () => {
   const EMAIL = 'Maintainer: Jane Doe <jane@acme-corp.io>';
   const TOKEN = j('ghp', '_', 'abcdefghijklmnopqrstuvwxyz1234567890');
   const GIT_LOG = 'commit abc123\nAuthor: Jane Doe <jane@acme-corp.io>\n\n    fix: handle empty input\n';
-  const warnEmails = resolveToolGuardConfig({ emails: 'warn' });
-  const guardEmails = resolveToolGuardConfig({ emails: 'guard' });
+  const warnEmails = resolveToolGuardConfig({ emails: 'warn', postToolUse: 'warn' });
+  const guardEmails = resolveToolGuardConfig({ emails: 'guard', postToolUse: 'warn' });
 
   const read = (content: string, mode: string, g = guard, s = scanner) =>
     checkPreToolUse(
@@ -266,7 +269,7 @@ describe('toolGuard.emails', () => {
       s,
       () => content
     );
-  const post = (stdout: string, g = guard) =>
+  const post = (stdout: string, g = warnGuard) =>
     checkPostToolUse({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_response: { stdout } }, g, scanner);
 
   describe.each([
@@ -315,7 +318,7 @@ describe('toolGuard.emails', () => {
   });
 
   test.each([
-    ['off', guard],
+    ['off', warnGuard],
     ['warn', warnEmails],
     ['guard', guardEmails],
   ])('does not lose a token that is part of an email match ("%s")', (_name, g) => {
@@ -337,7 +340,7 @@ describe('toolGuard config loading', () => {
       toolGuard: { preToolUse: 'deny', postToolUse: 'nope', allowedPaths: ['.env', 3], maxScanBytes: -1 },
     });
     expect(config.toolGuard).toEqual({ preToolUse: 'deny', allowedPaths: ['.env'] });
-    expect(resolveToolGuardConfig(config.toolGuard).postToolUse).toBe('warn');
+    expect(resolveToolGuardConfig(config.toolGuard).postToolUse).toBe('redact');
   });
 
   test.each(['off', 'warn', 'guard'])('keeps emails "%s" without an unknown-key warning', (emails) => {
@@ -552,4 +555,165 @@ describe('PreToolUse: Monitor and MCP tools (issue #78)', () => {
     for (const n of ['Read', 'Grep', 'Bash', 'Monitor', 'ReadMcpResourceTool', 'mcp__a__b']) expect(re.test(n)).toBe(true);
     for (const n of ['ReadFoo', 'WebFetch', 'BashOutput']) expect(re.test(n)).toBe(false);
   });
+});
+describe('postToolUse "redact"', () => {
+  const j = (...parts: string[]) => parts.join('');
+  const KEY = j('sk-proj-', 'abcdefghijklmnopqrstuvwxyz0123456789ABCDEF');
+  const KEY2 = j('ghp', '_', 'abcdefghijklmnopqrstuvwxyz1234567890');
+  const AWS = j('AKIA', 'IOSFODNN7EXAMPLE');
+  const redact = resolveToolGuardConfig({ postToolUse: 'redact' });
+  const run = (tool_name: string, tool_response: unknown, g = redact, tool_input: Record<string, unknown> = {}) =>
+    checkPostToolUse({ hook_event_name: 'PostToolUse', tool_name, tool_input, tool_response }, g, scanner);
+  const updated = (out: ReturnType<typeof run>) => out?.hookSpecificOutput.updatedToolOutput as any;
+  const MARK = /\[REDACTED: [^\]]+\]/;
+
+  test('is the default', () => {
+    expect(guard.postToolUse).toBe('redact');
+    expect(updated(run('Bash', { stdout: `k ${KEY}` }, guard))).toBeDefined();
+  });
+
+  test('Bash shape: only stdout changes, keys and types stay', () => {
+    const resp = { stdout: `x\n${KEY}\n`, stderr: '', interrupted: false, isImage: false, noOutputExpected: false };
+    const out = run('Bash', resp);
+    const u = updated(out);
+    expect(Object.keys(u)).toEqual(Object.keys(resp));
+    expect(u.stdout).toMatch(/^x\n\[REDACTED: .+\]\n$/);
+    expect(u.stdout).not.toContain(KEY);
+    expect({ ...u, stdout: '' }).toEqual({ ...resp, stdout: '' });
+    expect(resp.stdout).toContain(KEY); // input not mutated
+  });
+
+  test('Read shape: only file.content changes', () => {
+    const resp = { type: 'text', file: { filePath: '/r/notes.txt', content: `KEY=${KEY}`, numLines: 1, startLine: 1, totalLines: 1 } };
+    const u = updated(run('Read', resp));
+    expect(u.file.content).toMatch(MARK);
+    expect(u.file.content).not.toContain(KEY);
+    expect({ ...u, file: { ...u.file, content: '' } }).toEqual({ ...resp, file: { ...resp.file, content: '' } });
+  });
+
+  test('Grep content shape: only content changes; files shape returns null', () => {
+    const resp = { mode: 'content', numFiles: 1, filenames: ['/r/a.txt'], content: `/r/a.txt:1:KEY=${KEY}`, numLines: 1, totalLines: 1 };
+    const u = updated(run('Grep', resp));
+    expect(u.content).toMatch(MARK);
+    expect({ ...u, content: '' }).toEqual({ ...resp, content: '' });
+    expect(run('Grep', { mode: 'files_with_matches', filenames: ['/r/a.txt', '/r/b.txt'], numFiles: 2, totalFiles: 2 })).toBeNull();
+  });
+
+  test('WebFetch shape: only result changes', () => {
+    const resp = { bytes: 100, code: 200, codeText: 'OK', result: `token ${KEY}`, durationMs: 12, url: 'https://example.com/x' };
+    const u = updated(run('WebFetch', resp));
+    expect(u.result).toMatch(MARK);
+    expect({ ...u, result: '' }).toEqual({ ...resp, result: '' });
+  });
+
+  test('MCP content blocks: text redacted, image block untouched', () => {
+    const image = { type: 'image', data: 'iVBORw0KGgo=', mimeType: 'image/png' };
+    const out = run('mcp__srv__tool', [{ type: 'text', text: `k ${KEY}` }, image]);
+    const u = updated(out);
+    expect(u).toHaveLength(2);
+    expect(u[0].type).toBe('text');
+    expect(u[0].text).toMatch(MARK);
+    expect(u[1]).toEqual(image);
+  });
+
+  test('MCP string response returns a string', () => {
+    const u = updated(run('mcp__srv__tool', `secret ${KEY}`));
+    expect(typeof u).toBe('string');
+    expect(u).toMatch(MARK);
+    expect(u).not.toContain(KEY);
+  });
+
+  test('replaces repeated and different secrets', () => {
+    const u = updated(run('Bash', { stdout: `${KEY} and ${KEY}\n${KEY2}\n${AWS}`, stderr: `again ${KEY2}` }));
+    for (const s of [KEY, KEY2, AWS]) {
+      expect(u.stdout).not.toContain(s);
+      expect(u.stderr).not.toContain(s);
+    }
+    expect(u.stdout.match(/\[REDACTED/g)).toHaveLength(4);
+    expect(u.stderr).toMatch(MARK);
+  });
+
+  test('a finding spanning two leaves is warned about, the rest is still redacted', () => {
+    // A multi-line secret cut across two string leaves can't be located in either.
+    const pem = (body: string) => j('-----BEGIN RSA PRIVATE', ' KEY-----\n', body, '\n-----END RSA PRIVATE', ' KEY-----');
+    const full = pem('MIIEowIBAAKCAQEAxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx');
+    const cut = full.indexOf('\n', 40);
+    const split = { a: full.slice(0, cut), b: full.slice(cut + 1), c: `tok ${KEY2}` };
+    const out = run('Bash', split);
+    const u = updated(out);
+    expect(u).toBeDefined();
+    expect(u.c).toMatch(MARK);
+    expect(u.c).not.toContain(KEY2);
+    expect(out?.systemMessage).toMatch(/could not be redacted/);
+    expect(out?.systemMessage).toMatch(/rotating/);
+  });
+
+  test('image output is not rewritten (warn behaviour)', () => {
+    const out = run('Bash', { stdout: `k ${KEY}`, stderr: '', isImage: true });
+    expect(out).not.toBeNull();
+    expect(out?.hookSpecificOutput.updatedToolOutput).toBeUndefined();
+    expect(out?.systemMessage).toMatch(/rotating/);
+  });
+
+  test('Read of a non-text type is not rewritten', () => {
+    const out = run('Read', { type: 'pdf', file: { content: `k ${KEY}` } });
+    expect(out?.hookSpecificOutput.updatedToolOutput).toBeUndefined();
+    expect(out).not.toBeNull();
+  });
+
+  test('"warn" gives the old output and "off" gives null', () => {
+    const out = run('Bash', { stdout: `k ${KEY}` }, warnGuard);
+    expect(out?.hookSpecificOutput.updatedToolOutput).toBeUndefined();
+    expect(out?.systemMessage).toMatch(/it is now in the conversation/);
+    expect(out?.systemMessage).toMatch(/rotating/);
+    expect(run('Bash', { stdout: `k ${KEY}` }, resolveToolGuardConfig({ postToolUse: 'off' }))).toBeNull();
+  });
+
+  test('messages never contain the raw secret and mask the summary', () => {
+    const out = run('Bash', { stdout: `k ${KEY}` });
+    expect(out?.systemMessage).toMatch(/redacted 1 sensitive item\(s\) from Bash output before Claude saw them/);
+    expect(out?.systemMessage).not.toMatch(/rotating/);
+    expect(out?.systemMessage).toContain(maskMatch(KEY));
+    for (const text of [out?.systemMessage, out?.hookSpecificOutput.additionalContext]) expect(text).not.toContain(KEY);
+    expect(out?.hookSpecificOutput.additionalContext).toMatch(/do not guess or reconstruct/);
+    expect(out?.hookSpecificOutput.additionalContext).toMatch(/allowedPaths/);
+  });
+
+  test('emails are not redacted by default but are with emails "warn"', () => {
+    expect(run('Bash', { stdout: 'Author: Jane <jane@acme-corp.io>' })).toBeNull();
+    const u = updated(run('Bash', { stdout: 'Author: Jane <jane@acme-corp.io>' }, resolveToolGuardConfig({ emails: 'warn' })));
+    expect(u.stdout).toMatch(MARK);
+  });
+
+  test('allowedPaths still skips redaction', () => {
+    const g = resolveToolGuardConfig({ allowedPaths: ['tests/**'] });
+    expect(run('Read', { type: 'text', file: { content: KEY } }, g, { file_path: '/repo/tests/f.ts' })).toBeNull();
+  });
+
+  test('notes when output was truncated for scanning', () => {
+    const g = resolveToolGuardConfig({ maxScanBytes: 100 });
+    const out = run('Bash', { stdout: `${KEY}\n${'x'.repeat(500)}` }, g);
+    expect(out?.systemMessage).toMatch(/maxScanBytes/);
+    expect(updated(out).stdout).toMatch(MARK);
+  });
+
+  test('falls back to the warning on an internal error', () => {
+    const deep: any = { stdout: `k ${KEY}` };
+    let cur = deep;
+    for (let i = 0; i < 100; i++) cur = cur.n = {};
+    const out = run('Bash', deep);
+    expect(out).not.toBeNull();
+    expect(out?.hookSpecificOutput.updatedToolOutput).toBeUndefined();
+    expect(out?.systemMessage).toMatch(/rotating/);
+  });
+});
+
+describe('postToolUse config values', () => {
+  const load = (v: unknown) => {
+    const file = path.join(mkdtempSync(path.join(os.tmpdir(), 'pg-tg-')), '.privacy-guard.json');
+    writeFileSync(file, JSON.stringify({ toolGuard: { postToolUse: v } }));
+    return resolveToolGuardConfig(new ConfigLoader(file).getConfig().toolGuard).postToolUse;
+  };
+  test.each(['redact', 'warn', 'off'])('keeps "%s"', (v) => expect(load(v)).toBe(v));
+  test('resolves "nope" to "redact"', () => expect(load('nope')).toBe('redact'));
 });

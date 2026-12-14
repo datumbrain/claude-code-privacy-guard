@@ -235,7 +235,7 @@ footer a:first-child { margin-left: 0; }
       </li>
       <li>
         <h3>Output it gets back <code>PostToolUse</code></h3>
-        <p>If a secret shows up in tool output anyway, you are told so you can rotate it, and Claude is told not to repeat it.</p>
+        <p>If a secret shows up in tool output, it is replaced with a <code>[REDACTED: ...]</code> marker before Claude sees it, and you are told what was removed. Anything that can't be redacted is warned about so you can rotate it.</p>
       </li>
     </ol>
   </div>
@@ -315,7 +315,7 @@ footer a:first-child { margin-left: 0; }
   },
   "toolGuard": {
     "preToolUse": "ask",
-    "postToolUse": "warn",
+    "postToolUse": "redact",
     "sensitivePaths": ["secrets/**"],
     "allowedPaths": [".env.test"]
   }

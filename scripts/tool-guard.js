@@ -8,9 +8,9 @@
  * file, dumping the environment, or reading a file whose contents contain
  * secrets.
  *
- * PostToolUse: scans tool output. The output is already in context by then,
- * so this only warns the user (so they can rotate) and tells Claude not to
- * repeat the values.
+ * PostToolUse: scans tool output and (by default) returns a redacted copy as
+ * updatedToolOutput, so detected values never reach Claude. What can't be
+ * redacted is warned about instead (so the user can rotate it).
  *
  * Fail-open by design: any internal error exits 0 with no output, so a broken
  * guard never blocks the user's tools. Decision logic lives in

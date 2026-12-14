@@ -9,10 +9,13 @@
  *   prevented. A tool call that targets a known-sensitive path, dumps the
  *   environment, or (for Read) points at a file whose contents contain
  *   secrets gets an "ask" (default) or "deny" permission decision.
- * - PostToolUse: the output is already in Claude's context by the time this
- *   runs (Claude Code does not let a hook rewrite a built-in tool's output),
- *   so it can only warn: a systemMessage tells the user what leaked so they
- *   can rotate it, and additionalContext asks Claude not to repeat the values.
+ * - PostToolUse: by default ("redact") the detected values are replaced with
+ *   [REDACTED: <title>] markers in a shape-preserving copy of the tool output,
+ *   returned as hookSpecificOutput.updatedToolOutput, so Claude never sees
+ *   them. Values that can't be located in a single string leaf, image output
+ *   and any internal error fall back to "warn": a systemMessage tells the user
+ *   what is now in the conversation so they can rotate it, and
+ *   additionalContext asks Claude not to repeat the values.
  *
  * Email addresses are not credentials and turn up in ordinary source files and
  * `git log`, so by default neither hook counts them (`toolGuard.emails`).
@@ -26,7 +29,7 @@ import { maskMatch } from './response.js';
 export const DEFAULT_TOOL_GUARD = {
     enabled: true,
     preToolUse: 'ask',
-    postToolUse: 'warn',
+    postToolUse: 'redact',
     emails: 'off',
     sensitivePaths: [],
     allowedPaths: [],
@@ -673,44 +676,100 @@ function checkMcpTool(toolName, toolInput, cwd, guard, scanner, readFile, decide
     return contentScanDecision(scanned, decide, toolName);
 }
 // --- PostToolUse -----------------------------------------------------------
-/** Concatenate every string inside a tool response, up to `maxBytes`. */
-export function collectText(value, maxBytes) {
+/**
+ * Concatenate every string inside a tool response, up to `maxBytes`.
+ * `truncated` is set when part of the response was left out because of the cap.
+ * With `textOnly`, objects inside arrays whose `type` is not "text" (MCP image
+ * blocks and the like) are skipped.
+ */
+function collectTextInfo(value, maxBytes, textOnly = false) {
     const parts = [];
     let size = 0;
-    const visit = (v, depth) => {
-        if (size >= maxBytes || depth > 8 || v === null || v === undefined)
+    let truncated = false;
+    const visit = (v, depth, inArray) => {
+        if (depth > 8 || v === null || v === undefined)
             return;
+        if (size >= maxBytes) {
+            if (typeof v === 'string' ? v.length > 0 : typeof v === 'object')
+                truncated = true;
+            return;
+        }
         if (typeof v === 'string') {
             const piece = v.slice(0, maxBytes - size);
+            if (piece.length < v.length)
+                truncated = true;
             parts.push(piece);
             size += piece.length + 1;
         }
         else if (Array.isArray(v)) {
             for (const item of v)
-                visit(item, depth + 1);
+                visit(item, depth + 1, true);
         }
         else if (typeof v === 'object') {
+            if (textOnly && inArray && isNonTextBlock(v))
+                return;
             for (const item of Object.values(v))
-                visit(item, depth + 1);
+                visit(item, depth + 1, false);
         }
     };
-    visit(value, 0);
-    return parts.join('\n');
+    visit(value, 0, false);
+    return { text: parts.join('\n'), truncated };
 }
-export function checkPostToolUse(input, guard, scanner) {
-    if (!guard.enabled || guard.postToolUse === 'off')
-        return null;
-    // A file the user explicitly allowed is not worth a warning after the fact.
-    const filePath = input.tool_input?.file_path ?? input.tool_input?.path;
-    if (typeof filePath === 'string' && matchesAny(filePath, guard.allowedPaths))
-        return null;
-    const text = collectText(input.tool_response, guard.maxScanBytes);
-    if (!text)
-        return null;
-    const findings = relevantFindings(text, 'post', guard, scanner);
-    if (findings.length === 0)
-        return null;
-    const tool = input.tool_name ?? 'tool';
+/** Concatenate every string inside a tool response, up to `maxBytes`. */
+export function collectText(value, maxBytes) {
+    return collectTextInfo(value, maxBytes).text;
+}
+/** A content block that is not text (image, audio, resource ...). */
+function isNonTextBlock(v) {
+    if (!v || typeof v !== 'object' || Array.isArray(v))
+        return false;
+    const type = v.type;
+    return typeof type === 'string' && type !== 'text';
+}
+/** Output that is (or wraps) an image or other binary payload; never rewritten. */
+function isBinaryOutput(input) {
+    const r = input.tool_response;
+    if (!r || typeof r !== 'object' || Array.isArray(r))
+        return false;
+    const o = r;
+    if (o.isImage === true)
+        return true;
+    // Read: type is "text", "image", "pdf", "notebook", ...
+    return input.tool_name === 'Read' && typeof o.type === 'string' && o.type !== 'text';
+}
+const MAX_WALK_DEPTH = 64;
+/**
+ * Deep copy of `value` with every string leaf passed through `fn`. Keys,
+ * array lengths and non-string values are kept as they are. Non-text content
+ * blocks inside arrays are copied untouched.
+ */
+function mapStrings(value, fn, depth = 0, inArray = false) {
+    if (depth > MAX_WALK_DEPTH)
+        throw new Error('tool response too deeply nested');
+    if (typeof value === 'string')
+        return fn(value);
+    if (Array.isArray(value))
+        return value.map((item) => mapStrings(item, fn, depth + 1, true));
+    if (value && typeof value === 'object') {
+        if (inArray && isNonTextBlock(value))
+            return structuredClone(value);
+        const out = {};
+        for (const [k, v] of Object.entries(value))
+            out[k] = mapStrings(v, fn, depth + 1, false);
+        return out;
+    }
+    return value;
+}
+/** Collect every string leaf (outside non-text blocks). */
+function stringLeaves(value) {
+    const leaves = [];
+    mapStrings(value, (s) => {
+        leaves.push(s);
+        return s;
+    });
+    return leaves;
+}
+function warnOutput(findings, tool, truncatedNote = '') {
     const count = findings.length;
     const titles = [...new Set(findings.map((f) => f.title))].join(', ');
     // Only secrets can be rotated, and only personal data may legitimately be
@@ -727,7 +786,92 @@ export function checkPostToolUse(input, guard, scanner) {
             'Do not repeat, quote, log, or transmit these values. Refer to them only by name (for example "the API key in .env").';
     return {
         systemMessage: `🛡️ Privacy Guard: ${headline}\n${findingsSummary(findings)}` +
-            (rotate ? '\nConsider rotating these credentials.' : ''),
+            (rotate ? '\nConsider rotating these credentials.' : '') +
+            truncatedNote,
         hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext },
     };
+}
+const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/**
+ * The "redact" mode result: a copy of the tool response with each finding's
+ * match replaced by a marker, plus the messages. Throws on anything unexpected
+ * (the caller falls back to the warning).
+ */
+function redactOutput(input, findings, tool, truncatedNote) {
+    const leaves = stringLeaves(input.tool_response);
+    const redacted = [];
+    const missed = [];
+    for (const f of findings) {
+        (f.match && leaves.some((leaf) => leaf.includes(f.match)) ? redacted : missed).push(f);
+    }
+    // One pass with the longest match first, so a shorter match inside a longer
+    // one leaves no fragment and inserted markers are never rescanned.
+    const titleByMatch = new Map();
+    for (const f of redacted)
+        if (!titleByMatch.has(f.match))
+            titleByMatch.set(f.match, f.title);
+    const matches = [...titleByMatch.keys()].sort((a, b) => b.length - a.length);
+    const updatedToolOutput = matches.length === 0
+        ? mapStrings(input.tool_response, (s) => s)
+        : (() => {
+            const re = new RegExp(matches.map(escapeRegExp).join('|'), 'g');
+            return mapStrings(input.tool_response, (s) => s.replace(re, (m) => `[REDACTED: ${titleByMatch.get(m) ?? 'sensitive value'}]`));
+        })();
+    const lines = [];
+    if (redacted.length > 0) {
+        lines.push(`🛡️ Privacy Guard: redacted ${redacted.length} sensitive item(s) from ${tool} output before Claude saw them:\n${findingsSummary(redacted)}`);
+    }
+    if (missed.length > 0) {
+        lines.push(`${redacted.length > 0 ? '' : '🛡️ Privacy Guard: '}Warning: ${missed.length} item(s) could not be redacted ` +
+            `(they span several output fields) and are now in the conversation:\n${findingsSummary(missed)}` +
+            (missed.some((f) => ROTATABLE_CATEGORIES.has(f.category)) ? '\nConsider rotating these credentials.' : ''));
+    }
+    const systemMessage = lines.join('\n') + truncatedNote;
+    const contextParts = [];
+    if (redacted.length > 0) {
+        const titles = [...new Set(redacted.map((f) => f.title))].join(', ');
+        contextParts.push(`Privacy Guard redacted ${redacted.length} sensitive value(s) from the ${tool} output (${titles}). ` +
+            'The [REDACTED: ...] markers stand for real values: do not guess or reconstruct them. ' +
+            'If the user needs you to work with the exact value, they can allow the path with "toolGuard.allowedPaths" in .privacy-guard.json.');
+    }
+    if (missed.length > 0) {
+        contextParts.push(`${missed.length} further value(s) could not be redacted (${[...new Set(missed.map((f) => f.title))].join(', ')}). ` +
+            'Do not repeat, quote, log, or transmit these values.');
+    }
+    return {
+        systemMessage,
+        hookSpecificOutput: {
+            hookEventName: 'PostToolUse',
+            additionalContext: contextParts.join(' '),
+            updatedToolOutput,
+        },
+    };
+}
+export function checkPostToolUse(input, guard, scanner) {
+    if (!guard.enabled || guard.postToolUse === 'off')
+        return null;
+    // A file the user explicitly allowed is not worth a warning after the fact.
+    const filePath = input.tool_input?.file_path ?? input.tool_input?.path;
+    if (typeof filePath === 'string' && matchesAny(filePath, guard.allowedPaths))
+        return null;
+    const tool = input.tool_name ?? 'tool';
+    const redactMode = guard.postToolUse === 'redact' && !isBinaryOutput(input);
+    const { text, truncated } = collectTextInfo(input.tool_response, guard.maxScanBytes, redactMode);
+    if (!text)
+        return null;
+    const findings = relevantFindings(text, 'post', guard, scanner);
+    if (findings.length === 0)
+        return null;
+    const truncatedNote = truncated
+        ? `\nNote: the output was longer than maxScanBytes (${guard.maxScanBytes}); only the first part was scanned, so anything beyond it was not checked.`
+        : '';
+    if (redactMode) {
+        try {
+            return redactOutput(input, findings, tool, truncatedNote);
+        }
+        catch {
+            // Fail open: fall through to the plain warning.
+        }
+    }
+    return warnOutput(findings, tool, guard.postToolUse === 'warn' ? '' : truncatedNote);
 }

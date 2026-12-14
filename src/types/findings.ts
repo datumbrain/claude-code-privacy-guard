@@ -112,8 +112,13 @@ export interface ToolGuardConfig {
   enabled?: boolean;
   /** What to do before a tool call that would expose secrets. Default "ask". */
   preToolUse?: 'ask' | 'deny' | 'off';
-  /** What to do when tool output contained secrets. Default "warn". */
-  postToolUse?: 'warn' | 'off';
+  /**
+   * What to do when tool output contained secrets. "redact" (default)
+   * replaces the values with [REDACTED: ...] markers before Claude sees the
+   * output (needs a Claude Code that supports updatedToolOutput), "warn"
+   * only warns after the fact, "off" does nothing.
+   */
+  postToolUse?: 'redact' | 'warn' | 'off';
   /**
    * How email addresses count in tool I/O (the prompt hook is not affected).
    * "off" (default) ignores them, "warn" reports them after the fact only,

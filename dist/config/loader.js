@@ -77,7 +77,7 @@ function normalizeToolGuard(value) {
         out.enabled = v.enabled;
     if (v.preToolUse === 'ask' || v.preToolUse === 'deny' || v.preToolUse === 'off')
         out.preToolUse = v.preToolUse;
-    if (v.postToolUse === 'warn' || v.postToolUse === 'off')
+    if (v.postToolUse === 'redact' || v.postToolUse === 'warn' || v.postToolUse === 'off')
         out.postToolUse = v.postToolUse;
     if (v.emails === 'off' || v.emails === 'warn' || v.emails === 'guard')
         out.emails = v.emails;

@@ -17,7 +17,7 @@
   "toolGuard": {
     "enabled": true,
     "preToolUse": "ask",
-    "postToolUse": "warn",
+    "postToolUse": "redact",
     "emails": "off",
     "sensitivePaths": [],
     "allowedPaths": [],
