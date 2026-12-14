@@ -4,6 +4,7 @@
 import { BUILTIN_RULES } from './detectors.js';
 import safeRegex from 'safe-regex2';
 import { shannonEntropy } from './entropy.js';
+import { RESERVED_EMAIL_DOMAINS } from './reserved.js';
 // Default cap on how much of the input text is run through the rule engine.
 // Every enabled rule scans the full text, so cost scales with both text
 // length and rule count; bounding the former keeps a single very large
@@ -12,21 +13,9 @@ import { shannonEntropy } from './entropy.js';
 // dropped, so an oversized prompt still reaches Claude instead of being
 // silently truncated.
 const DEFAULT_MAX_SCAN_LENGTH = 200_000;
-/**
- * Domains reserved for documentation and testing (RFC 2606 / RFC 6761). No
- * real person has a mailbox there, so addresses like `john.doe@example.com`
- * in READMEs, docs and tests are never PII. Always allowed, in addition to the
- * user's `allowedDomains`; matching covers subdomains too.
- */
-export const RESERVED_EMAIL_DOMAINS = [
-    'example.com',
-    'example.org',
-    'example.net',
-    'example',
-    'test',
-    'invalid',
-    'localhost',
-];
+// No real person has a mailbox on a reserved domain, so addresses there are
+// never PII: always allowed, in addition to the user's `allowedDomains`.
+export { RESERVED_EMAIL_DOMAINS };
 /**
  * Compile a rule's pattern for scanning. String patterns get the rule's own
  * `flags` plus "g" and "m" (the historical default); RegExp patterns keep

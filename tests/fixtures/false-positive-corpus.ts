@@ -155,6 +155,27 @@ export const CORPUS: CorpusGroup[] = [
     ],
   },
   {
+    category: 'placeholder database connection strings',
+    snippets: [
+      'postgres://user:password@localhost:5432/mydb',
+      'postgres://postgres:postgres@db:5432/app',
+      'postgres://app:app@db:5432/app',
+      'postgres://user:pass@host/db',
+      'postgres://USER:PASSWORD@HOST:5432/DB',
+      'postgres://<user>:<password>@<host>:5432/<db>',
+      'mongodb+srv://<username>:<password>@cluster0.abcde.mongodb.net/',
+      'postgres://user:${DB_PASSWORD}@db:5432/app',
+      'postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}',
+      'postgres://app:${POSTGRES_PASSWORD:-postgres}@db.internal:5432/app',
+      'postgres://$PGUSER:$PGPASSWORD@localhost/app',
+      'postgres://app:changeme@localhost/app',
+      'postgres://user:secret@db.example.com/app',
+      'f"postgresql://{user}:{password}@{host}:5432/{db}"',
+      '"mysql://%s:%s@%s/%s" % (user, pw, host, db)',
+      'postgres://app:xxxxxxxx@localhost/app',
+    ],
+  },
+  {
     category: 'markdown docs about authentication',
     snippets: [
       '# Authentication\n\nProvide an API key via the `Authorization` header as a Bearer token.',

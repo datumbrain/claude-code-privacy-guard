@@ -63,7 +63,7 @@ From a clone, `node dist/cli/index.js rules` does the same.
 - Twilio API key SIDs and account SIDs
 - SendGrid API keys
 - npm access tokens
-- Database connection strings with inline credentials (postgres/mysql/mongodb/redis/amqp, including SQLAlchemy URLs like `postgresql+psycopg2://` and `redis://:password@host`)
+- Database connection strings with inline credentials (postgres/mysql/mongodb/redis/amqp, including SQLAlchemy URLs like `postgresql+psycopg2://` and `redis://:password@host`). Templated passwords (`${DB_PASSWORD}`, `<password>`, `%s`) and placeholder passwords on local or example hosts are ignored
 - JWT tokens
 - Bearer tokens
 - SSH, PEM and PGP private keys, including a key cut off before its `END` line
@@ -272,7 +272,7 @@ Privacy Guard reduces accidental leaks; it is not a sandbox. Worth knowing:
 - **File contents are only pre-scanned for `Read`.** For Bash, the guard checks which files a command reads and whether it dumps the environment, but it can't know what an arbitrary program will print (`python script.py`, `grep -r KEY .`). Those cases are caught after the fact by `PostToolUse`.
 - **The Bash check is not a full shell parser.** It handles quoting, redirection, pipes and `$(...)`, but a determined command can still get around it. It guards against an agent reading secrets by accident, not against someone trying to evade it.
 - **Opt-in PII detectors still ask on `Read`.** With `piiProfile` flags on, a file containing a matching card number, SSN or phone number asks first (and is denied in auto mode). Add the path to `toolGuard.allowedPaths` to allow it.
-- **Placeholder credentials can still match**, e.g. `postgres://user:password@localhost`. Use `allowedValues` or `allowedPatterns` for ones your project uses.
+- **Only some placeholder credentials are recognised.** Connection strings with a templated password, or a placeholder password such as `postgres://user:password@localhost` on a local or example host, are ignored. Other placeholders can still match; use `allowedValues` or `allowedPatterns` for ones your project uses.
 
 ## Block, Redact, or Warn?
 
