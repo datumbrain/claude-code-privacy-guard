@@ -56,7 +56,7 @@ export const BUILTIN_RULES = [
         severity: 'critical',
         category: 'secret',
         pattern: /\b(AKIA|A3T|AGPA|AIDA|AROA|AIPA|ANPA|ANVA|ASIA)[A-Z0-9]{16}\b/g,
-        examples: ['AKIAIOSFODNN7EXAMPLE'],
+        examples: ['AKIAZ7QWERTYUIOPASDF'],
         redactionStrategy: 'token-replace',
         enabled: true,
     },

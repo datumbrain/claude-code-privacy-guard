@@ -40,7 +40,7 @@ describe('validateAllowedPattern', () => {
       BUILTIN_RULES.filter((r) => r.id === 'aws-api-key'),
       { allowedPatterns: [pattern] }
     );
-    expect(scanner.scan('key: AKIAIOSFODNN7EXAMPLE').findings).toHaveLength(0);
+    expect(scanner.scan('key: AKIAZ7QWERTYUIOPASDF').findings).toHaveLength(0);
   });
 });
 
@@ -75,8 +75,8 @@ describe('parseAllowlists', () => {
   });
 
   test('does not lowercase allowed values (they are matched exactly)', () => {
-    expect(parseAllowlists({ allowedValues: ['AKIAIOSFODNN7EXAMPLE'] }).allowedValues).toEqual([
-      'AKIAIOSFODNN7EXAMPLE',
+    expect(parseAllowlists({ allowedValues: ['AKIAZ7QWERTYUIOPASDF'] }).allowedValues).toEqual([
+      'AKIAZ7QWERTYUIOPASDF',
     ]);
   });
 });

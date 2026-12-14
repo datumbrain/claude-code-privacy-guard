@@ -108,6 +108,12 @@ export interface McpArgs {
  */
 export declare function extractMcpArgs(toolInput: Record<string, unknown> | undefined): McpArgs;
 /**
+ * Why writing this call would be harmful: it carries a [REDACTED: ...] marker,
+ * which stands for a real value Claude never saw. Writing the marker into a
+ * file replaces that value; running it in a command uses the marker as data.
+ */
+export declare function redactionMarkerReason(input: HookInput, guard: Required<ToolGuardConfig>): string | null;
+/**
  * Cheap pre-check for scripts/tool-guard.js: false when a PreToolUse call has
  * nothing to check, so the hook can exit before loading rules and building the
  * scanner. Read/Grep/Bash always need the full check.

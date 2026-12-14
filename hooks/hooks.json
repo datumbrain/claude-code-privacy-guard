@@ -1,5 +1,5 @@
 {
-  "description": "Privacy Guard hooks: scan prompts, and guard tool calls (Read/Grep/Bash/Monitor and MCP file/command tools) and tool output for secrets",
+  "description": "Privacy Guard hooks: scan prompts, and guard tool calls (Read/Grep/Bash/Monitor, writes of redaction markers, and MCP file/command tools) and redact secrets from tool output",
   "hooks": {
     "UserPromptSubmit": [
       {
@@ -14,7 +14,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "^(Read|Grep|Bash|Monitor|ReadMcpResourceTool)$|^mcp__",
+        "matcher": "^(Read|Grep|Bash|Monitor|ReadMcpResourceTool|Write|Edit|MultiEdit|NotebookEdit)$|^mcp__",
         "hooks": [
           {
             "type": "command",

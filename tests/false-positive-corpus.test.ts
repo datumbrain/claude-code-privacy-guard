@@ -55,6 +55,11 @@ describe('true-positive canaries (scanner self-check)', () => {
 describe('documented current-behavior false positives', () => {
   // These are NOT bugs this PR fixes; they pin present-day behaviour so that if a
   // rule is later refined, the change is intentional and visible in this test.
+  // Empty once every pinned case has been fixed; test.each rejects an empty table.
+  test('the list is well-formed', () => {
+    for (const entry of KNOWN_FALSE_POSITIVES) expect(entry.firesRuleId).toBeTruthy();
+  });
+  if (KNOWN_FALSE_POSITIVES.length === 0) return;
   test.each(KNOWN_FALSE_POSITIVES)(
     'still fires $firesRuleId: $snippet',
     ({ snippet, firesRuleId }) => {
