@@ -18,6 +18,7 @@
     "enabled": true,
     "preToolUse": "ask",
     "postToolUse": "warn",
+    "emails": "off",
     "sensitivePaths": [],
     "allowedPaths": [],
     "maxScanBytes": 200000

@@ -14,6 +14,9 @@
  *   so it can only warn: a systemMessage tells the user what leaked so they
  *   can rotate it, and additionalContext asks Claude not to repeat the values.
  *
+ * Email addresses are not credentials and turn up in ordinary source files and
+ * `git log`, so by default neither hook counts them (`toolGuard.emails`).
+ *
  * Everything here is pure (file access goes through an injectable reader) so
  * it can be unit-tested without spawning the hook.
  */

@@ -16,6 +16,16 @@ import { shannonEntropy } from './entropy.js';
 // silently truncated.
 const DEFAULT_MAX_SCAN_LENGTH = 200_000;
 
+export interface ScanOptions {
+  /**
+   * Rules whose findings lose to any overlapping finding from another rule,
+   * whatever the span or severity. A caller that ignores a rule's findings
+   * needs this, or e.g. the email match on `TOKEN@host.com` would swallow the
+   * token and ignoring emails would ignore the token too.
+   */
+  yieldingRuleIds?: string[];
+}
+
 export interface ScannerOptions {
   /**
    * Email domains to allowlist. Findings from the `email-address` rule whose
@@ -175,7 +185,7 @@ export class PrivacyScanner {
   /**
    * Scan text for sensitive data
    */
-  scan(text: string): ScanResult {
+  scan(text: string, options: ScanOptions = {}): ScanResult {
     this.counterMap.clear();
     const findings: Finding[] = [];
 
@@ -204,7 +214,7 @@ export class PrivacyScanner {
     kept.sort((a, b) => a.startIndex - b.startIndex);
 
     // Resolve overlaps so the same span is not redacted or counted twice
-    const mergedFindings = this.mergeOverlappingFindings(kept);
+    const mergedFindings = this.mergeOverlappingFindings(kept, new Set(options.yieldingRuleIds));
 
     // Generate redacted text
     const redactedText = this.redactText(scannedText, mergedFindings) + unscannedTail;
@@ -294,10 +304,11 @@ export class PrivacyScanner {
   /**
    * Resolve overlapping findings so a single span is never redacted or counted
    * more than once (e.g. a Bearer token that wraps an inner JWT). Findings are
-   * assumed sorted by startIndex. When two overlap, keep the wider span; on an
-   * equal span keep the higher severity; drop the other.
+   * assumed sorted by startIndex. When two overlap, a yielding rule loses;
+   * otherwise keep the wider span; on an equal span keep the higher severity;
+   * drop the other.
    */
-  private mergeOverlappingFindings(findings: Finding[]): Finding[] {
+  private mergeOverlappingFindings(findings: Finding[], yielding: Set<string>): Finding[] {
     if (findings.length <= 1) return findings;
 
     const severityRank: Record<Severity, number> = {
@@ -313,10 +324,13 @@ export class PrivacyScanner {
       if (prev && finding.startIndex < prev.endIndex) {
         const prevSpan = prev.endIndex - prev.startIndex;
         const curSpan = finding.endIndex - finding.startIndex;
+        const prevYields = yielding.has(prev.ruleId);
+        const curYields = yielding.has(finding.ruleId);
         const preferCurrent =
-          curSpan > prevSpan ||
-          (curSpan === prevSpan &&
-            severityRank[finding.severity] > severityRank[prev.severity]);
+          prevYields !== curYields
+            ? prevYields
+            : curSpan > prevSpan ||
+              (curSpan === prevSpan && severityRank[finding.severity] > severityRank[prev.severity]);
         if (preferCurrent) {
           kept[kept.length - 1] = finding;
         }

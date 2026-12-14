@@ -4,13 +4,14 @@
  * end (spawned like Claude Code does, with a JSON envelope on stdin).
  */
 
-import { describe, expect, test } from '@jest/globals';
+import { describe, expect, jest, test } from '@jest/globals';
 import { execFileSync } from 'child_process';
 import { mkdtempSync, writeFileSync } from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { PrivacyScanner } from '../src/scanner/engine';
 import { BUILTIN_RULES } from '../src/scanner/detectors';
+import { getPiiRules } from '../src/scanner/pii';
 import { ConfigLoader } from '../src/config/loader';
 import {
   bashExposureReason,
@@ -248,6 +249,80 @@ describe('checkPostToolUse', () => {
   });
 });
 
+describe('toolGuard.emails', () => {
+  const j = (...parts: string[]) => parts.join('');
+  const EMAIL = 'Maintainer: Jane Doe <jane@acme-corp.io>';
+  const TOKEN = j('ghp', '_', 'abcdefghijklmnopqrstuvwxyz1234567890');
+  const GIT_LOG = 'commit abc123\nAuthor: Jane Doe <jane@acme-corp.io>\n\n    fix: handle empty input\n';
+  const warnEmails = resolveToolGuardConfig({ emails: 'warn' });
+  const guardEmails = resolveToolGuardConfig({ emails: 'guard' });
+
+  const read = (content: string, mode: string, g = guard, s = scanner) =>
+    checkPreToolUse(
+      { hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: 'a.md' }, cwd: '/repo', permission_mode: mode },
+      g,
+      s,
+      () => content
+    );
+  const post = (stdout: string, g = guard) =>
+    checkPostToolUse({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_response: { stdout } }, g, scanner);
+
+  describe.each([
+    ['default', 'ask'],
+    ['auto', 'deny'],
+  ])('Read in %s mode', (mode, decision) => {
+    test('ignores an email-only file unless "guard"', () => {
+      expect(read(EMAIL, mode)).toBeNull();
+      expect(read(EMAIL, mode, warnEmails)).toBeNull();
+      expect(read(EMAIL, mode, guardEmails)?.hookSpecificOutput.permissionDecision).toBe(decision);
+    });
+
+    test('counts only the secret in a file that also has an email', () => {
+      const out = read(`${EMAIL}\ntoken = "${TOKEN}"`, mode);
+      expect(out?.hookSpecificOutput.permissionDecision).toBe(decision);
+      expect(out?.hookSpecificOutput.permissionDecisionReason).toContain('1 sensitive item(s)');
+      expect(out?.hookSpecificOutput.permissionDecisionReason).not.toContain('Email Address');
+    });
+
+    test('still guards opt-in PII', () => {
+      const withSsn = new PrivacyScanner([...BUILTIN_RULES, ...getPiiRules({ ssn: true })]);
+      expect(read(j('SSN: 123', '-45-', '6789'), mode, guard, withSsn)?.hookSpecificOutput.permissionDecision).toBe(decision);
+    });
+  });
+
+  test('does not warn about git log authors by default', () => {
+    expect(post(GIT_LOG)).toBeNull();
+  });
+
+  test.each([
+    ['warn', warnEmails],
+    ['guard', guardEmails],
+  ])('"%s" warns about output emails without rotation advice', (_name, g) => {
+    const out = post(GIT_LOG, g);
+    expect(out?.systemMessage).toContain('Email Address');
+    expect(out?.systemMessage).toContain('personal data');
+    expect(out?.systemMessage).not.toMatch(/rotating/);
+    expect(out?.hookSpecificOutput.additionalContext).toMatch(/unless the user asks/);
+  });
+
+  test('counts only the secret in output that also has an email', () => {
+    const out = post(`${EMAIL}\ntoken ${TOKEN}`);
+    expect(out?.systemMessage).toContain('1 sensitive item(s)');
+    expect(out?.systemMessage).toMatch(/rotating/);
+    expect(out?.systemMessage).not.toContain('Email Address');
+  });
+
+  test.each([
+    ['off', guard],
+    ['warn', warnEmails],
+    ['guard', guardEmails],
+  ])('does not lose a token that is part of an email match ("%s")', (_name, g) => {
+    const remote = `origin https://${TOKEN}@github.com/acme/repo.git (fetch)`;
+    expect(post(remote, g)?.systemMessage).toMatch(/GitHub Token/);
+    expect(read(remote, 'default', g)?.hookSpecificOutput.permissionDecision).toBe('ask');
+  });
+});
+
 describe('toolGuard config loading', () => {
   function load(content: unknown) {
     const file = path.join(mkdtempSync(path.join(os.tmpdir(), 'pg-tg-')), '.privacy-guard.json');
@@ -261,6 +336,19 @@ describe('toolGuard config loading', () => {
     });
     expect(config.toolGuard).toEqual({ preToolUse: 'deny', allowedPaths: ['.env'] });
     expect(resolveToolGuardConfig(config.toolGuard).postToolUse).toBe('warn');
+  });
+
+  test.each(['off', 'warn', 'guard'])('keeps emails "%s" without an unknown-key warning', (emails) => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(load({ toolGuard: { emails } }).toolGuard).toEqual({ emails });
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  test.each(['nope', true])('drops emails %s, so the default applies', (emails) => {
+    const config = load({ toolGuard: { emails } });
+    expect(config.toolGuard).toEqual({});
+    expect(resolveToolGuardConfig(config.toolGuard).emails).toBe('off');
   });
 });
 

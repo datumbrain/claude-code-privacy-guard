@@ -14,6 +14,9 @@
  *   so it can only warn: a systemMessage tells the user what leaked so they
  *   can rotate it, and additionalContext asks Claude not to repeat the values.
  *
+ * Email addresses are not credentials and turn up in ordinary source files and
+ * `git log`, so by default neither hook counts them (`toolGuard.emails`).
+ *
  * Everything here is pure (file access goes through an injectable reader) so
  * it can be unit-tested without spawning the hook.
  */
@@ -23,6 +26,7 @@ export const DEFAULT_TOOL_GUARD = {
     enabled: true,
     preToolUse: 'ask',
     postToolUse: 'warn',
+    emails: 'off',
     sensitivePaths: [],
     allowedPaths: [],
     maxScanBytes: 200_000,
@@ -438,13 +442,27 @@ export function bashExposureReason(rawCommand, guard) {
     }
     return null;
 }
+// --- findings --------------------------------------------------------------
+const EMAIL_RULE_ID = 'email-address';
+const ROTATABLE_CATEGORIES = new Set(['secret', 'credential', 'auth-token']);
+/**
+ * The findings a tool hook acts on. `toolGuard.emails` decides whether email
+ * addresses are among them: never before a call unless "guard", and after one
+ * unless "off". Emails yield to overlapping findings, so dropping one never
+ * drops a secret along with it.
+ */
+function relevantFindings(text, stage, guard, scanner) {
+    const keepEmails = guard.emails === 'guard' || (stage === 'post' && guard.emails === 'warn');
+    const { findings } = scanner.scan(text, { yieldingRuleIds: [EMAIL_RULE_ID] });
+    return findings.filter((f) => keepEmails || f.ruleId !== EMAIL_RULE_ID);
+}
 // --- formatting ------------------------------------------------------------
-function findingsSummary(result, limit = 10) {
-    const lines = result.findings
+function findingsSummary(findings, limit = 10) {
+    const lines = findings
         .slice(0, limit)
         .map((f) => `  - ${f.title} (${f.ruleId}): ${maskMatch(f.match)}`);
-    if (result.findings.length > limit)
-        lines.push(`  - ...and ${result.findings.length - limit} more`);
+    if (findings.length > limit)
+        lines.push(`  - ...and ${findings.length - limit} more`);
     return lines.join('\n');
 }
 function preDecision(decision, reason, escalatedFrom) {
@@ -506,10 +524,10 @@ export function checkPreToolUse(input, guard, scanner, readFile) {
         const content = readFile(path.resolve(cwd, filePath), guard.maxScanBytes);
         if (content === null)
             return null;
-        const result = scanner.scan(content);
-        if (result.findings.length === 0)
+        const findings = relevantFindings(content, 'pre', guard, scanner);
+        if (findings.length === 0)
             return null;
-        return decide(`${filePath} contains ${result.findings.length} sensitive item(s). Reading it would put them into the conversation:\n${findingsSummary(result)}\n` +
+        return decide(`${filePath} contains ${findings.length} sensitive item(s). Reading it would put them into the conversation:\n${findingsSummary(findings)}\n` +
             'Add the path to "toolGuard.allowedPaths" in .privacy-guard.json to stop asking for it.');
     }
     return null;
@@ -549,18 +567,27 @@ export function checkPostToolUse(input, guard, scanner) {
     const text = collectText(input.tool_response, guard.maxScanBytes);
     if (!text)
         return null;
-    const result = scanner.scan(text);
-    if (result.findings.length === 0)
+    const findings = relevantFindings(text, 'post', guard, scanner);
+    if (findings.length === 0)
         return null;
     const tool = input.tool_name ?? 'tool';
+    const count = findings.length;
+    const titles = [...new Set(findings.map((f) => f.title))].join(', ');
+    // Only secrets can be rotated, and only personal data may legitimately be
+    // needed again (a commit author, say) when the user asks for it.
+    const rotate = findings.some((f) => ROTATABLE_CATEGORIES.has(f.category));
+    const personal = findings.every((f) => f.category === 'pii' || f.category === 'financial');
+    const headline = personal
+        ? `${tool} output contained ${count} item(s) of personal data, and it is now in the conversation:`
+        : `${tool} output contained ${count} sensitive item(s), and it is now in the conversation:`;
+    const additionalContext = personal
+        ? `Privacy Guard detected ${count} personal data value(s) in the ${tool} output (${titles}). ` +
+            'Do not copy these values into files, commits or messages unless the user asks for that.'
+        : `Privacy Guard detected ${count} secret or PII value(s) in the ${tool} output (${titles}). ` +
+            'Do not repeat, quote, log, or transmit these values. Refer to them only by name (for example "the API key in .env").';
     return {
-        systemMessage: `🛡️ Privacy Guard: ${tool} output contained ${result.findings.length} sensitive item(s), and it is now in the conversation:\n` +
-            `${findingsSummary(result)}\nConsider rotating these credentials.`,
-        hookSpecificOutput: {
-            hookEventName: 'PostToolUse',
-            additionalContext: `Privacy Guard detected ${result.findings.length} secret or PII value(s) in the ${tool} output ` +
-                `(${[...new Set(result.findings.map((f) => f.title))].join(', ')}). ` +
-                'Do not repeat, quote, log, or transmit these values. Refer to them only by name (for example "the API key in .env").',
-        },
+        systemMessage: `🛡️ Privacy Guard: ${headline}\n${findingsSummary(findings)}` +
+            (rotate ? '\nConsider rotating these credentials.' : ''),
+        hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext },
     };
 }

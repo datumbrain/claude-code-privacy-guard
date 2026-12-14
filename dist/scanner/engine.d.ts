@@ -2,6 +2,15 @@
  * Core scanning engine
  */
 import { DetectionRule, ScanResult } from '../types/findings.js';
+export interface ScanOptions {
+    /**
+     * Rules whose findings lose to any overlapping finding from another rule,
+     * whatever the span or severity. A caller that ignores a rule's findings
+     * needs this, or e.g. the email match on `TOKEN@host.com` would swallow the
+     * token and ignoring emails would ignore the token too.
+     */
+    yieldingRuleIds?: string[];
+}
 export interface ScannerOptions {
     /**
      * Email domains to allowlist. Findings from the `email-address` rule whose
@@ -74,7 +83,7 @@ export declare class PrivacyScanner {
     /**
      * Scan text for sensitive data
      */
-    scan(text: string): ScanResult;
+    scan(text: string, options?: ScanOptions): ScanResult;
     /**
      * Detect matches for a single rule
      */
@@ -82,8 +91,9 @@ export declare class PrivacyScanner {
     /**
      * Resolve overlapping findings so a single span is never redacted or counted
      * more than once (e.g. a Bearer token that wraps an inner JWT). Findings are
-     * assumed sorted by startIndex. When two overlap, keep the wider span; on an
-     * equal span keep the higher severity; drop the other.
+     * assumed sorted by startIndex. When two overlap, a yielding rule loses;
+     * otherwise keep the wider span; on an equal span keep the higher severity;
+     * drop the other.
      */
     private mergeOverlappingFindings;
     /**

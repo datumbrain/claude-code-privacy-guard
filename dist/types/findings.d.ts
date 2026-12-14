@@ -95,6 +95,12 @@ export interface ToolGuardConfig {
     preToolUse?: 'ask' | 'deny' | 'off';
     /** What to do when tool output contained secrets. Default "warn". */
     postToolUse?: 'warn' | 'off';
+    /**
+     * How email addresses count in tool I/O (the prompt hook is not affected).
+     * "off" (default) ignores them, "warn" reports them after the fact only,
+     * "guard" treats them like any other finding.
+     */
+    emails?: 'off' | 'warn' | 'guard';
     /** Extra sensitive path globs, added to the built-in list. */
     sensitivePaths?: string[];
     /** Path globs that are never treated as sensitive. */
