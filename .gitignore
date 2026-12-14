@@ -30,8 +30,5 @@ Thumbs.db
 # Testing
 coverage/
 
-# Config (user-specific)
-.privacy-guard.json
-
 # Local Claude Code settings
 .claude/
