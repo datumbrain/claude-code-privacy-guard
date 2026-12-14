@@ -92,6 +92,22 @@ export declare function parseShellSegments(command: string, depth?: number): She
 export declare function stripHeredocs(command: string): string;
 /** Why a Bash command looks like it would expose secrets, or null. */
 export declare function bashExposureReason(rawCommand: string, guard: Required<ToolGuardConfig>): string | null;
+export interface McpArgs {
+    paths: string[];
+    commands: string[];
+}
+/**
+ * Pull file paths and commands out of an MCP-style tool call by argument shape
+ * (not by server name). Decisions deliberately ignore `mcp_server`; trusting a
+ * server by its `source` is a possible future refinement.
+ */
+export declare function extractMcpArgs(toolInput: Record<string, unknown> | undefined): McpArgs;
+/**
+ * Cheap pre-check for scripts/tool-guard.js: false when a PreToolUse call has
+ * nothing to check, so the hook can exit before loading rules and building the
+ * scanner. Read/Grep/Bash always need the full check.
+ */
+export declare function preToolUseNeedsScan(input: HookInput): boolean;
 export declare function checkPreToolUse(input: HookInput, guard: Required<ToolGuardConfig>, scanner: PrivacyScanner, readFile: FileReader): ToolHookOutput | null;
 /** Concatenate every string inside a tool response, up to `maxBytes`. */
 export declare function collectText(value: unknown, maxBytes: number): string;

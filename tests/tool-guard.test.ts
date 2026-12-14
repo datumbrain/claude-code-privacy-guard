@@ -6,7 +6,7 @@
 
 import { describe, expect, jest, test } from '@jest/globals';
 import { execFileSync } from 'child_process';
-import { mkdtempSync, writeFileSync } from 'fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { PrivacyScanner } from '../src/scanner/engine';
@@ -19,7 +19,9 @@ import {
   checkPreToolUse,
   collectText,
   FileReader,
+  extractMcpArgs,
   isSensitivePath,
+  preToolUseNeedsScan,
   resolveToolGuardConfig,
   stripHeredocs,
 } from '../src/hook/tool-guard';
@@ -411,5 +413,143 @@ describe('scripts/tool-guard.js end to end', () => {
 
   test('fails open on garbage input', () => {
     expect(run('not json at all')).toBeNull();
+  });
+});
+
+describe('PreToolUse: Monitor and MCP tools (issue #78)', () => {
+  const j = (...parts: string[]) => parts.join('');
+  const fakeKey = j('AKIA', 'IOSFODNN7', 'EXAMPLE');
+  const dirty: FileReader = () => `aws_access_key_id = ${fakeKey}\n`;
+  const clean: FileReader = () => 'just some config\n';
+  const modes: Array<[string, string]> = [
+    ['default', 'ask'],
+    ['auto', 'deny'],
+  ];
+
+  const pre = (
+    tool_name: string,
+    tool_input: Record<string, unknown>,
+    mode: string,
+    reader: FileReader = noFiles,
+    g = guard
+  ) => checkPreToolUse({ tool_name, tool_input, cwd: '/proj', permission_mode: mode }, g, scanner, reader);
+  const decisionOf = (o: ReturnType<typeof pre>) => o?.hookSpecificOutput.permissionDecision;
+
+  describe.each(modes)('%s mode -> %s', (mode, expected) => {
+    test('Monitor cat .env is stopped, tail -f app.log is not', () => {
+      expect(decisionOf(pre('Monitor', { command: 'cat .env' }, mode))).toBe(expected);
+      expect(pre('Monitor', { command: 'tail -f app.log' }, mode)).toBeNull();
+    });
+
+    test('read_text_file on .env (sensitive path)', () => {
+      expect(decisionOf(pre('mcp__filesystem__read_text_file', { path: '.env' }, mode))).toBe(expected);
+    });
+
+    test('read_multiple_files with one credentials file', () => {
+      const out = pre('mcp__filesystem__read_multiple_files', { paths: ['README.md', '.aws/credentials'] }, mode);
+      expect(decisionOf(out)).toBe(expected);
+    });
+
+    test('content with a key is stopped and names the rule; clean content passes', () => {
+      const out = pre('mcp__filesystem__read_text_file', { path: 'config/app.yml' }, mode, dirty);
+      expect(decisionOf(out)).toBe(expected);
+      expect(out?.hookSpecificOutput.permissionDecisionReason).toMatch(/config\/app\.yml/);
+      expect(out?.hookSpecificOutput.permissionDecisionReason).toMatch(/AWS/i);
+      expect(pre('mcp__filesystem__read_text_file', { path: 'config/app.yml' }, mode, clean)).toBeNull();
+    });
+
+    test('start_process runs a command that reads .env; npm test is fine', () => {
+      expect(decisionOf(pre('mcp__desktop-commander__start_process', { command: 'cat .env', timeout_ms: 5000 }, mode))).toBe(expected);
+      expect(pre('mcp__desktop-commander__start_process', { command: 'npm test' }, mode)).toBeNull();
+    });
+
+    test('file_upload of a credentials file', () => {
+      const out = pre('mcp__claude-in-chrome__file_upload', { paths: ['/home/u/proj/.env'], ref: 'x', tabId: 1 }, mode);
+      expect(decisionOf(out)).toBe(expected);
+    });
+
+    test('file:// uri to .env is stopped, https uri is ignored', () => {
+      expect(decisionOf(pre('mcp__x__read_resource', { uri: 'file:///p/.env' }, mode))).toBe(expected);
+      expect(pre('mcp__x__read_resource', { uri: 'https://example.com/.env' }, mode)).toBeNull();
+    });
+
+    test('ReadMcpResourceTool with a file:// uri', () => {
+      expect(decisionOf(pre('ReadMcpResourceTool', { server: 's', uri: 'file:///p/.env' }, mode))).toBe(expected);
+    });
+  });
+
+  test('start_search content-scans "." and a directory (null from reader) is fine', () => {
+    const calls: string[] = [];
+    const reader: FileReader = (p) => (calls.push(p), null);
+    const out = pre('mcp__desktop-commander__start_search', { path: '.', pattern: 'KEY', searchType: 'content' }, 'auto', reader);
+    expect(out).toBeNull();
+    expect(calls).toEqual([path.resolve('/proj', '.')]);
+  });
+
+  test('writing .env is allowed', () => {
+    expect(pre('mcp__filesystem__write_file', { path: '.env', content: 'A=1' }, 'auto')).toBeNull();
+  });
+
+  test('list_directory on .aws is not read-scanned and is allowed', () => {
+    const reader: FileReader = () => {
+      throw new Error('should not read');
+    };
+    expect(pre('mcp__filesystem__list_directory', { path: '.aws' }, 'auto', reader)).toBeNull();
+  });
+
+  test('write-only tools skip the content scan', () => {
+    expect(pre('mcp__filesystem__edit_file', { path: 'config/app.yml' }, 'auto', dirty)).toBeNull();
+  });
+
+  test('move_file of a credentials file is still stopped (sensitive path)', () => {
+    expect(decisionOf(pre('mcp__filesystem__move_file', { source: '.env', destination: 'x' }, 'auto'))).toBe('deny');
+  });
+
+  test('nested objects are ignored', () => {
+    expect(pre('mcp__upwork__find_jobs', { action: 'x', params: { path: '.env' } }, 'auto')).toBeNull();
+  });
+
+  test('allowedPaths skips both checks', () => {
+    const g = resolveToolGuardConfig({ allowedPaths: ['.env'] });
+    expect(pre('mcp__filesystem__read_text_file', { path: '.env' }, 'auto', dirty, g)).toBeNull();
+  });
+
+  test('only the first 10 paths are content-scanned', () => {
+    let calls = 0;
+    const reader: FileReader = () => (calls++, null);
+    const paths = Array.from({ length: 15 }, (_, i) => `f${i}.txt`);
+    pre('mcp__filesystem__read_multiple_files', { paths }, 'auto', reader);
+    expect(calls).toBe(10);
+  });
+
+  test('findings across files are aggregated into one decision naming the files', () => {
+    const out = pre('mcp__filesystem__read_multiple_files', { paths: ['a.txt', 'b.txt'] }, 'default', dirty);
+    expect(out?.hookSpecificOutput.permissionDecisionReason).toMatch(/a\.txt, b\.txt/);
+  });
+
+  test('extractMcpArgs is case-insensitive, top-level only', () => {
+    expect(extractMcpArgs({ FilePath: 'a', Cmd: 'ls', nested: { path: 'b' }, n: 3 })).toEqual({
+      paths: ['a'],
+      commands: ['ls'],
+    });
+  });
+
+  test('preToolUseNeedsScan', () => {
+    const need = (tool_name: string, tool_input: Record<string, unknown>) => preToolUseNeedsScan({ tool_name, tool_input });
+    expect(need('mcp__foo__bar', { query: 'x' })).toBe(false);
+    expect(need('mcp__x__r', { uri: 'https://example.com/x' })).toBe(false);
+    expect(need('mcp__filesystem__read_text_file', { path: '.env' })).toBe(true);
+    expect(need('mcp__d__start_process', { command: 'ls' })).toBe(true);
+    expect(need('mcp__x__r', { uri: 'file:///p/.env' })).toBe(true);
+    expect(need('Monitor', { command: 'cat .env' })).toBe(true);
+    expect(need('Monitor', {})).toBe(false);
+    expect(need('Read', { file_path: 'a' })).toBe(true);
+  });
+
+  test('hook registration matcher is anchored and covers the new tools', () => {
+    const hooks = JSON.parse(readFileSync(path.join(__dirname, '..', 'hooks', 'hooks.json'), 'utf-8'));
+    const re = new RegExp(hooks.hooks.PreToolUse[0].matcher);
+    for (const n of ['Read', 'Grep', 'Bash', 'Monitor', 'ReadMcpResourceTool', 'mcp__a__b']) expect(re.test(n)).toBe(true);
+    for (const n of ['ReadFoo', 'WebFetch', 'BashOutput']) expect(re.test(n)).toBe(false);
   });
 });
