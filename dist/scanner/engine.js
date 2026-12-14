@@ -5,6 +5,7 @@ import { BUILTIN_RULES } from './detectors.js';
 import safeRegex from 'safe-regex2';
 import { shannonEntropy } from './entropy.js';
 import { RESERVED_EMAIL_DOMAINS } from './reserved.js';
+import { isPlaceholderSecret } from './placeholder.js';
 // Default cap on how much of the input text is run through the rule engine.
 // Every enabled rule scans the full text, so cost scales with both text
 // length and rule count; bounding the former keeps a single very large
@@ -13,6 +14,12 @@ import { RESERVED_EMAIL_DOMAINS } from './reserved.js';
 // dropped, so an oversized prompt still reaches Claude instead of being
 // silently truncated.
 const DEFAULT_MAX_SCAN_LENGTH = 200_000;
+/**
+ * Catch-all rules (keyword + value shapes). When one overlaps a finding from a
+ * vendor-specific rule, the specific one wins, so a GitHub token is reported
+ * and redacted as "GitHub Token", not as a generic high-entropy value.
+ */
+const GENERIC_RULE_IDS = ['high-entropy-secret', 'generic-code-secret-assignment', 'env-unquoted-secret-assignment'];
 // No real person has a mailbox on a reserved domain, so addresses there are
 // never PII: always allowed, in addition to the user's `allowedDomains`.
 export { RESERVED_EMAIL_DOMAINS };
@@ -145,11 +152,13 @@ export class PrivacyScanner {
         // Drop findings suppressed by the domain allowlist before any scoring so
         // risk score, summary, and redacted text all stay consistent with what
         // the guard actually acts on.
-        const kept = findings.filter(f => !this.isAllowlisted(f));
+        // Documentation placeholders and obvious fakes (AWS's example key,
+        // YOUR_API_KEY_HERE, ghp_xxxx...) are not secrets.
+        const kept = findings.filter((f) => !this.isAllowlisted(f) && !(f.category !== 'pii' && f.category !== 'financial' && isPlaceholderSecret(f.ruleId, f.match)));
         // Sort findings by position
         kept.sort((a, b) => a.startIndex - b.startIndex);
         // Resolve overlaps so the same span is not redacted or counted twice
-        const mergedFindings = this.mergeOverlappingFindings(kept, new Set(options.yieldingRuleIds));
+        const mergedFindings = this.mergeOverlappingFindings(kept, new Set([...GENERIC_RULE_IDS, ...(options.yieldingRuleIds ?? [])]));
         // Generate redacted text
         const redactedText = this.redactText(scannedText, mergedFindings) + unscannedTail;
         // Calculate risk metrics

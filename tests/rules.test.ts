@@ -343,7 +343,7 @@ describe('scanned input length cap (issue #21)', () => {
     // The key sits well past the 20-char scan window, so it must pass through
     // untouched in the output rather than being detected or dropped.
     const padding = 'x'.repeat(30);
-    const text = `${padding}AKIAIOSFODNN7EXAMPLE`;
+    const text = `${padding}AKIAZ7QWERTYUIOPASDF`;
     const result = scanner.scan(text);
 
     expect(result.findings).toHaveLength(0);
@@ -354,7 +354,7 @@ describe('scanned input length cap (issue #21)', () => {
     const awsKeyRule = BUILTIN_RULES.find((rule) => rule.id === 'aws-api-key') as DetectionRule;
     const scanner = new PrivacyScanner([awsKeyRule], { maxScanLength: 50 });
 
-    const result = scanner.scan('key: AKIAIOSFODNN7EXAMPLE');
+    const result = scanner.scan('key: AKIAZ7QWERTYUIOPASDF');
 
     expect(result.findings).toHaveLength(1);
     expect(result.redactedText).toBe('key: <SECRET>');

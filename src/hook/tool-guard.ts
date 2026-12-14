@@ -538,7 +538,7 @@ function preDecision(decision: 'ask' | 'deny', reason: string, escalatedFrom?: s
 const MCP_PATH_KEYS = new Set(
   [
     'path', 'paths', 'file', 'files', 'file_path', 'filepath', 'filename',
-    'source', 'relative_path', 'uri',
+    'source', 'relative_path', 'relativepath', 'uri',
   ].map((k) => k.toLowerCase())
 );
 const MCP_COMMAND_KEYS = new Set(['command', 'cmd']);
@@ -593,6 +593,59 @@ export function extractMcpArgs(toolInput: Record<string, unknown> | undefined): 
   return out;
 }
 
+// --- PreToolUse: redaction markers ---------------------------------------------
+
+/** A marker that PostToolUse redaction puts in place of a detected value. */
+const REDACTION_MARKER = /\[REDACTED: [^\]\n]{1,100}\]/;
+
+const FILE_WRITE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
+
+/** The text a call would write (or run), for the redaction-marker check. */
+function writtenText(input: HookInput): string {
+  const t = input.tool_input ?? {};
+  switch (input.tool_name) {
+    case 'Write':
+      return typeof t.content === 'string' ? t.content : '';
+    case 'Edit':
+      return typeof t.new_string === 'string' ? t.new_string : '';
+    case 'MultiEdit':
+      return Array.isArray(t.edits)
+        ? t.edits.map((e) => (e && typeof (e as Record<string, unknown>).new_string === 'string' ? (e as Record<string, string>).new_string : '')).join('\n')
+        : '';
+    case 'NotebookEdit':
+      return typeof t.new_source === 'string' ? t.new_source : '';
+    case 'Bash':
+    case 'Monitor':
+      return typeof t.command === 'string' ? t.command : '';
+    default:
+      // MCP tools: any argument, nested ones included, can carry file content.
+      return isMcpLikeTool(input.tool_name) ? collectText(t, 1_000_000) : '';
+  }
+}
+
+/** The file a write tool targets, for the allowedPaths check. */
+function writtenPath(input: HookInput): string | undefined {
+  const t = input.tool_input ?? {};
+  const p = t.file_path ?? t.notebook_path ?? t.path;
+  return typeof p === 'string' ? p : undefined;
+}
+
+/**
+ * Why writing this call would be harmful: it carries a [REDACTED: ...] marker,
+ * which stands for a real value Claude never saw. Writing the marker into a
+ * file replaces that value; running it in a command uses the marker as data.
+ */
+export function redactionMarkerReason(input: HookInput, guard: Required<ToolGuardConfig>): string | null {
+  if (!REDACTION_MARKER.test(writtenText(input))) return null;
+  const target = writtenPath(input);
+  if (target && matchesAny(target, guard.allowedPaths)) return null;
+  const where = target ? `into ${target}` : 'into this command';
+  return (
+    `${input.tool_name} would write a [REDACTED: ...] marker ${where}. The marker stands for a real value that ` +
+    'Claude never saw, so writing it would replace or lose that value. Edit only the text around the marker instead.'
+  );
+}
+
 function isMcpLikeTool(name: string | undefined): boolean {
   return typeof name === 'string' && (name.startsWith('mcp__') || name === 'ReadMcpResourceTool');
 }
@@ -604,10 +657,11 @@ function isMcpLikeTool(name: string | undefined): boolean {
  */
 export function preToolUseNeedsScan(input: HookInput): boolean {
   const name = input.tool_name;
+  if (name !== undefined && FILE_WRITE_TOOLS.has(name)) return REDACTION_MARKER.test(writtenText(input));
   if (name === 'Monitor') return typeof input.tool_input?.command === 'string';
   if (isMcpLikeTool(name)) {
     const args = extractMcpArgs(input.tool_input);
-    return args.paths.length > 0 || args.commands.length > 0;
+    return args.paths.length > 0 || args.commands.length > 0 || REDACTION_MARKER.test(writtenText(input));
   }
   return true;
 }
@@ -638,6 +692,10 @@ export function checkPreToolUse(
   const decide = (reason: string): ToolHookOutput => preDecision(decision, reason, escalatedFrom);
   const toolInput = input.tool_input ?? {};
   const cwd = typeof input.cwd === 'string' ? input.cwd : process.cwd();
+
+  const markerWhy = redactionMarkerReason(input, guard);
+  if (markerWhy) return decide(markerWhy);
+  if (input.tool_name !== undefined && FILE_WRITE_TOOLS.has(input.tool_name)) return null;
 
   if (input.tool_name === 'Bash' && typeof toolInput.command === 'string') {
     const why = bashExposureReason(toolInput.command, guard);
@@ -866,6 +924,15 @@ function warnOutput(findings: Finding[], tool: string, truncatedNote = ''): Tool
   };
 }
 
+/** How the user can let Claude see an exact value: by path for file tools, by value otherwise. */
+function allowHint(input: HookInput): string {
+  const p = input.tool_input?.file_path ?? input.tool_input?.path;
+  const fileTool = (input.tool_name === 'Read' || input.tool_name === 'Grep') && typeof p === 'string';
+  return fileTool
+    ? 'If the user needs you to work with the exact value, they can allow the path with "toolGuard.allowedPaths" in .privacy-guard.json.'
+    : 'If the user needs you to work with the exact value, they can add it to "allowedValues" in .privacy-guard.json.';
+}
+
 const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
@@ -922,7 +989,7 @@ function redactOutput(
         'The [REDACTED: ...] markers stand for real values: do not guess or reconstruct them. ' +
         'Never write a marker into a file or command, because that would overwrite the real value: ' +
         'when editing such a file, change only the text around the markers and never rewrite the whole file. ' +
-        'If the user needs you to work with the exact value, they can allow the path with "toolGuard.allowedPaths" in .privacy-guard.json.'
+        allowHint(input)
     );
   }
   if (missed.length > 0) {
@@ -957,7 +1024,16 @@ export function checkPostToolUse(
   const { text, truncated } = collectTextInfo(input.tool_response, guard.maxScanBytes, redactMode);
   if (!text) return null;
   const findings = relevantFindings(text, 'post', guard, scanner);
-  if (findings.length === 0) return null;
+  if (findings.length === 0) {
+    if (!truncated) return null;
+    // Nothing found in the scanned part, but the rest went unchecked: say so.
+    return {
+      systemMessage:
+        `CCPG: Claude Code Privacy Guard - ${tool} output was longer than maxScanBytes (${guard.maxScanBytes}); ` +
+        'only the first part was scanned, so anything beyond it reached Claude unchecked.',
+      hookSpecificOutput: { hookEventName: 'PostToolUse' },
+    };
+  }
 
   const truncatedNote = truncated
     ? `\nNote: the output was longer than maxScanBytes (${guard.maxScanBytes}); only the first part was scanned, so anything beyond it was not checked.`

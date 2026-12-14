@@ -1,5 +1,5 @@
 {
   "toolGuard": {
-    "allowedPaths": ["tests/**", "README.md"]
+    "allowedPaths": ["tests/**", "README.md", "site/**"]
   }
 }

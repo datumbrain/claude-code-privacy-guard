@@ -222,11 +222,11 @@ describe('checkPostToolUse', () => {
     checkPostToolUse({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_response }, g, scanner);
 
   test('warns the user and tells Claude not to repeat secrets found in output', () => {
-    const out = post({ stdout: 'AWS key AKIAIOSFODNN7EXAMPLE found', stderr: '' }, warnGuard);
+    const out = post({ stdout: 'AWS key AKIAZ7QWERTYUIOPASDF found', stderr: '' }, warnGuard);
     expect(out?.systemMessage).toMatch(/AWS/);
     expect(out?.systemMessage).toMatch(/rotat/i);
     expect(out?.hookSpecificOutput.additionalContext).toMatch(/Do not repeat/);
-    expect(out?.systemMessage).not.toMatch(/AKIAIOSFODNN7EXAMPLE/);
+    expect(out?.systemMessage).not.toMatch(/AKIAZ7QWERTYUIOPASDF/);
   });
 
   test('stays quiet for a Read of an allowed path', () => {
@@ -235,7 +235,7 @@ describe('checkPostToolUse', () => {
         hook_event_name: 'PostToolUse',
         tool_name: 'Read',
         tool_input: { file_path: '/repo/tests/fixture.ts' },
-        tool_response: { file: { content: 'AKIAIOSFODNN7EXAMPLE' } },
+        tool_response: { file: { content: 'AKIAZ7QWERTYUIOPASDF' } },
       },
       resolveToolGuardConfig({ allowedPaths: ['tests/**'] }),
       scanner
@@ -245,7 +245,7 @@ describe('checkPostToolUse', () => {
 
   test('stays quiet for clean output and when off', () => {
     expect(post({ stdout: 'all tests passed' })).toBeNull();
-    expect(post({ stdout: 'AKIAIOSFODNN7EXAMPLE' }, resolveToolGuardConfig({ postToolUse: 'off' }))).toBeNull();
+    expect(post({ stdout: 'AKIAZ7QWERTYUIOPASDF' }, resolveToolGuardConfig({ postToolUse: 'off' }))).toBeNull();
   });
 
   test('collectText walks nested responses and respects the size cap', () => {
@@ -421,7 +421,7 @@ describe('scripts/tool-guard.js end to end', () => {
 
 describe('PreToolUse: Monitor and MCP tools (issue #78)', () => {
   const j = (...parts: string[]) => parts.join('');
-  const fakeKey = j('AKIA', 'IOSFODNN7', 'EXAMPLE');
+  const fakeKey = j('AKIA', 'Z7QWERTYU', 'IOPASDF');
   const dirty: FileReader = () => `aws_access_key_id = ${fakeKey}\n`;
   const clean: FileReader = () => 'just some config\n';
   const modes: Array<[string, string]> = [
@@ -552,7 +552,7 @@ describe('PreToolUse: Monitor and MCP tools (issue #78)', () => {
   test('hook registration matcher is anchored and covers the new tools', () => {
     const hooks = JSON.parse(readFileSync(path.join(__dirname, '..', 'hooks', 'hooks.json'), 'utf-8'));
     const re = new RegExp(hooks.hooks.PreToolUse[0].matcher);
-    for (const n of ['Read', 'Grep', 'Bash', 'Monitor', 'ReadMcpResourceTool', 'mcp__a__b']) expect(re.test(n)).toBe(true);
+    for (const n of ['Read', 'Grep', 'Bash', 'Monitor', 'ReadMcpResourceTool', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'mcp__a__b']) expect(re.test(n)).toBe(true);
     for (const n of ['ReadFoo', 'WebFetch', 'BashOutput']) expect(re.test(n)).toBe(false);
   });
 });
@@ -560,7 +560,7 @@ describe('postToolUse "redact"', () => {
   const j = (...parts: string[]) => parts.join('');
   const KEY = j('sk-proj-', 'abcdefghijklmnopqrstuvwxyz0123456789ABCDEF');
   const KEY2 = j('ghp', '_', 'abcdefghijklmnopqrstuvwxyz1234567890');
-  const AWS = j('AKIA', 'IOSFODNN7EXAMPLE');
+  const AWS = j('AKIA', 'Z7QWERTYUIOPASDF');
   const redact = resolveToolGuardConfig({ postToolUse: 'redact' });
   const run = (tool_name: string, tool_response: unknown, g = redact, tool_input: Record<string, unknown> = {}) =>
     checkPostToolUse({ hook_event_name: 'PostToolUse', tool_name, tool_input, tool_response }, g, scanner);
@@ -677,7 +677,8 @@ describe('postToolUse "redact"', () => {
     for (const text of [out?.systemMessage, out?.hookSpecificOutput.additionalContext]) expect(text).not.toContain(KEY);
     expect(out?.hookSpecificOutput.additionalContext).toMatch(/do not guess or reconstruct/);
     expect(out?.hookSpecificOutput.additionalContext).toMatch(/Never write a marker into a file/);
-    expect(out?.hookSpecificOutput.additionalContext).toMatch(/allowedPaths/);
+    // Bash has no file path to allow, so the hint points at allowedValues.
+    expect(out?.hookSpecificOutput.additionalContext).toMatch(/allowedValues/);
   });
 
   test('emails are not redacted by default but are with emails "warn"', () => {
@@ -717,4 +718,73 @@ describe('postToolUse config values', () => {
   };
   test.each(['redact', 'warn', 'off'])('keeps "%s"', (v) => expect(load(v)).toBe(v));
   test('resolves "nope" to "redact"', () => expect(load('nope')).toBe('redact'));
+});
+
+describe('follow-ups: markers, MCP keys, truncation, rule names, hints', () => {
+  const j = (...parts: string[]) => parts.join('');
+  const KEY = j('sk-proj-', 'abcdefghijklmnopqrstuvwxyz0123456789ABCDEF');
+  const MARKER = '[REDACTED: OpenAI API Key]';
+  const modes: Array<[string, 'ask' | 'deny']> = [['default', 'ask'], ['auto', 'deny']];
+  const pre = (tool_name: string, tool_input: Record<string, unknown>, mode = 'default', g = guard) =>
+    checkPreToolUse({ hook_event_name: 'PreToolUse', tool_name, tool_input, permission_mode: mode, cwd: '/p' }, g, scanner, noFiles);
+  const decisionOf = (out: ReturnType<typeof pre>) => out?.hookSpecificOutput.permissionDecision;
+  const post = (tool_name: string, tool_response: unknown, tool_input: Record<string, unknown> = {}, g = guard) =>
+    checkPostToolUse({ hook_event_name: 'PostToolUse', tool_name, tool_input, tool_response }, g, scanner);
+
+  describe.each(modes)('writing a redaction marker (%s mode -> %s)', (mode, expected) => {
+    test.each([
+      ['Write', { file_path: 'config.yml', content: `db: ${MARKER}\n` }],
+      ['Edit', { file_path: 'config.yml', old_string: 'port: 1', new_string: `port: 2\nkey: ${MARKER}` }],
+      ['MultiEdit', { file_path: 'config.yml', edits: [{ old_string: 'a', new_string: MARKER }] }],
+      ['NotebookEdit', { notebook_path: 'n.ipynb', new_source: `k = "${MARKER}"` }],
+      ['Bash', { command: `printf 'key=${MARKER}' > .env.local` }],
+      ['mcp__filesystem__write_file', { path: 'config.yml', content: MARKER }],
+      ['mcp__filesystem__edit_file', { path: 'config.yml', edits: [{ oldText: 'a', newText: MARKER }] }],
+    ])('%s is stopped', (tool, input) => {
+      const out = pre(tool, input as Record<string, unknown>, mode);
+      expect(decisionOf(out)).toBe(expected);
+      expect(out?.hookSpecificOutput.permissionDecisionReason).toMatch(/REDACTED: \.\.\.\] marker/);
+    });
+  });
+
+  test('writes without a marker, and allowed paths, pass', () => {
+    expect(pre('Write', { file_path: 'a.txt', content: 'hello' })).toBeNull();
+    expect(pre('Edit', { file_path: 'a.txt', old_string: MARKER, new_string: 'x' })).toBeNull();
+    const g = resolveToolGuardConfig({ allowedPaths: ['docs/**'] });
+    expect(pre('Write', { file_path: 'docs/redaction.md', content: `Looks like ${MARKER}` }, 'auto', g)).toBeNull();
+  });
+
+  test('preToolUseNeedsScan only for writes that carry a marker', () => {
+    expect(preToolUseNeedsScan({ tool_name: 'Write', tool_input: { file_path: 'a', content: 'x' } })).toBe(false);
+    expect(preToolUseNeedsScan({ tool_name: 'Write', tool_input: { file_path: 'a', content: MARKER } })).toBe(true);
+    expect(preToolUseNeedsScan({ tool_name: 'mcp__x__write', tool_input: { text: MARKER } })).toBe(true);
+  });
+
+  test('relativePath is a path argument', () => {
+    expect(extractMcpArgs({ relativePath: '.env' }).paths).toEqual(['.env']);
+    expect(decisionOf(pre('mcp__x__read', { relativePath: '.env' }, 'auto'))).toBe('deny');
+  });
+
+  test('output past maxScanBytes with nothing found says it was not fully scanned', () => {
+    const g = resolveToolGuardConfig({ maxScanBytes: 1000 });
+    const out = post('Bash', { stdout: 'a'.repeat(2000) + KEY, stderr: '', interrupted: false, isImage: false }, {}, g);
+    expect(out?.systemMessage).toMatch(/longer than maxScanBytes \(1000\)/);
+    expect(out?.hookSpecificOutput.updatedToolOutput).toBeUndefined();
+    expect(post('Bash', { stdout: 'a'.repeat(500), stderr: '' }, {}, g)).toBeNull();
+  });
+
+  test('a vendor-specific rule names the marker, not a generic one', () => {
+    const ghp = j('ghp', '_', 'q8Zx3vL0pRt7NwB2kYh9Fd4JsMa6Ue1Cz9Yb');
+    const out = post('Bash', { stdout: `github_token: "${ghp}"`, stderr: '' });
+    const stdout = (out?.hookSpecificOutput.updatedToolOutput as { stdout: string }).stdout;
+    expect(stdout).toBe('github_token: "[REDACTED: GitHub Token]"');
+  });
+
+  test('the hint points at allowedPaths for Read and at allowedValues for MCP tools', () => {
+    const read = post('Read', { type: 'text', file: { filePath: '/p/a.txt', content: KEY } }, { file_path: '/p/a.txt' });
+    expect(read?.hookSpecificOutput.additionalContext).toMatch(/allowedPaths/);
+    const mcp = post('mcp__vault__get', [{ type: 'text', text: KEY }]);
+    expect(mcp?.hookSpecificOutput.additionalContext).toMatch(/allowedValues/);
+    expect(mcp?.hookSpecificOutput.additionalContext).not.toMatch(/allowedPaths/);
+  });
 });

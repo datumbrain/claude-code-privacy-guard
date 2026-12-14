@@ -155,6 +155,23 @@ export const CORPUS: CorpusGroup[] = [
     ],
   },
   {
+    category: 'documentation placeholders and obvious fake secrets',
+    snippets: [
+      'AKIAIOSFODNN7EXAMPLE',
+      'aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY',
+      'api_key = "YOUR_API_KEY_HERE"',
+      'API_KEY=your-api-key-here-1234',
+      'token: "<your-token-goes-here>"',
+      'github_token = "ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"',
+      'OPENAI_API_KEY=sk-proj-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx',
+      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c',
+      "SECRET_KEY='django-insecure-abc123def456ghi789jkl012mno345'",
+      'const apiKey = "test-api-key-1234567890";',
+      'secret = "replace-me-with-a-real-secret"',
+      'auth_token: "dummy_token_1234567890abcdef"',
+    ],
+  },
+  {
     category: 'placeholder database connection strings',
     snippets: [
       'postgres://user:password@localhost:5432/mydb',
@@ -196,18 +213,7 @@ export const CORPUS: CorpusGroup[] = [
  * for a future rule refinement, but this PR only pins behaviour and does not touch
  * any rule. If a rule is later tightened, move the corresponding entry into CORPUS.
  */
-export const KNOWN_FALSE_POSITIVES: { snippet: string; firesRuleId: string; note: string }[] = [
-  {
-    snippet: 'AKIAIOSFODNN7EXAMPLE',
-    firesRuleId: 'aws-api-key',
-    note: "Amazon's own documented example access key ID; the aws-api-key AKIA... shape matches it.",
-  },
-  {
-    snippet: 'api_key = "YOUR_API_KEY_HERE"',
-    firesRuleId: 'generic-code-secret-assignment',
-    note: 'The 17-char placeholder is >=16 word chars in quotes after api_key=, so the generic assignment rule fires. "YOUR_KEY" (used in the corpus) is short enough to stay clean.',
-  },
-];
+export const KNOWN_FALSE_POSITIVES: { snippet: string; firesRuleId: string; note: string }[] = [];
 
 /**
  * True-positive canaries - one real-shaped secret per built-in category family.
@@ -234,7 +240,7 @@ export const CANARIES: { label: string; snippet: string; expectRuleId: string }[
   },
   {
     label: 'AWS access key ID (secret)',
-    snippet: 'AKIAIOSFODNN7EXAMPLE',
+    snippet: 'AKIAZ7QWERTYUIOPASDF',
     expectRuleId: 'aws-api-key',
   },
   {

@@ -7,26 +7,26 @@ const emailRule = BUILTIN_RULES.filter((r) => r.id === 'email-address');
 
 describe('allowedValues', () => {
   test('suppresses a finding whose exact matched value is allowlisted', () => {
-    const scanner = new PrivacyScanner(awsKeyRule, { allowedValues: ['AKIAIOSFODNN7EXAMPLE'] });
-    const result = scanner.scan('key: AKIAIOSFODNN7EXAMPLE');
+    const scanner = new PrivacyScanner(awsKeyRule, { allowedValues: ['AKIAZ7QWERTYUIOPASDF'] });
+    const result = scanner.scan('key: AKIAZ7QWERTYUIOPASDF');
     expect(result.findings).toHaveLength(0);
   });
 
   test('still flags values not on the allowlist', () => {
-    const scanner = new PrivacyScanner(awsKeyRule, { allowedValues: ['AKIAIOSFODNN7EXAMPLE'] });
+    const scanner = new PrivacyScanner(awsKeyRule, { allowedValues: ['AKIAZ7QWERTYUIOPASDF'] });
     const result = scanner.scan('key: AKIAABCDEFGHIJKLMNOP');
     expect(result.findings).toHaveLength(1);
   });
 
   test('comparison is case-sensitive', () => {
     const scanner = new PrivacyScanner(awsKeyRule, { allowedValues: ['akiaiosfodnn7example'] });
-    const result = scanner.scan('key: AKIAIOSFODNN7EXAMPLE');
+    const result = scanner.scan('key: AKIAZ7QWERTYUIOPASDF');
     expect(result.findings).toHaveLength(1);
   });
 
   test('applies across any rule, not just email-address', () => {
-    const scanner = new PrivacyScanner(BUILTIN_RULES, { allowedValues: ['AKIAIOSFODNN7EXAMPLE'] });
-    const result = scanner.scan('key: AKIAIOSFODNN7EXAMPLE and email: user@company.co.uk');
+    const scanner = new PrivacyScanner(BUILTIN_RULES, { allowedValues: ['AKIAZ7QWERTYUIOPASDF'] });
+    const result = scanner.scan('key: AKIAZ7QWERTYUIOPASDF and email: user@company.co.uk');
     const ids = result.findings.map((f) => f.ruleId);
     expect(ids).not.toContain('aws-api-key');
     expect(ids).toContain('email-address');
@@ -34,20 +34,20 @@ describe('allowedValues', () => {
 
   test('empty allowlist leaves findings untouched', () => {
     const scanner = new PrivacyScanner(awsKeyRule, { allowedValues: [] });
-    const result = scanner.scan('key: AKIAIOSFODNN7EXAMPLE');
+    const result = scanner.scan('key: AKIAZ7QWERTYUIOPASDF');
     expect(result.findings).toHaveLength(1);
   });
 });
 
 describe('allowedPatterns', () => {
   test('suppresses findings matching an allowlisted regex', () => {
-    const scanner = new PrivacyScanner(awsKeyRule, { allowedPatterns: ['^AKIAIOSFODNN7'] });
-    const result = scanner.scan('key: AKIAIOSFODNN7EXAMPLE');
+    const scanner = new PrivacyScanner(awsKeyRule, { allowedPatterns: ['^AKIAZ7QWERTY'] });
+    const result = scanner.scan('key: AKIAZ7QWERTYUIOPASDF');
     expect(result.findings).toHaveLength(0);
   });
 
   test('still flags values not matching the pattern', () => {
-    const scanner = new PrivacyScanner(awsKeyRule, { allowedPatterns: ['^AKIAIOSFODNN7'] });
+    const scanner = new PrivacyScanner(awsKeyRule, { allowedPatterns: ['^AKIAZ7QWERTY'] });
     const result = scanner.scan('key: AKIAZZZZZZZZZZZZZZZZ');
     expect(result.findings).toHaveLength(1);
   });
@@ -63,7 +63,7 @@ describe('allowedPatterns', () => {
     const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
     try {
       const scanner = new PrivacyScanner(awsKeyRule, { allowedPatterns: ['(unterminated'] });
-      const result = scanner.scan('key: AKIAIOSFODNN7EXAMPLE');
+      const result = scanner.scan('key: AKIAZ7QWERTYUIOPASDF');
       expect(result.findings).toHaveLength(1);
       expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('invalid regex'));
     } finally {
@@ -75,7 +75,7 @@ describe('allowedPatterns', () => {
     const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
     try {
       const scanner = new PrivacyScanner(awsKeyRule, { allowedPatterns: ['(x+x+)+y'] });
-      const result = scanner.scan('key: AKIAIOSFODNN7EXAMPLE');
+      const result = scanner.scan('key: AKIAZ7QWERTYUIOPASDF');
       expect(result.findings).toHaveLength(1);
       expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('unsafe'));
     } finally {
@@ -85,7 +85,7 @@ describe('allowedPatterns', () => {
 
   test('empty allowlist leaves findings untouched', () => {
     const scanner = new PrivacyScanner(awsKeyRule, { allowedPatterns: [] });
-    const result = scanner.scan('key: AKIAIOSFODNN7EXAMPLE');
+    const result = scanner.scan('key: AKIAZ7QWERTYUIOPASDF');
     expect(result.findings).toHaveLength(1);
   });
 });
