@@ -24,6 +24,17 @@ const MUST_MATCH = [
   uri('dev:Summer2024!', 'localhost/app'),
   uri('svc:p%40ss%21Word9', 'mysql.prod:3306/x', 'mysql'),
   uri('app:$ecret9', 'db.internal/app'),
+  uri('app:${DB_PW:-Xk9mP2vQ8wLr7}', 'db.prod.acme.io/app'),
+  // Default evaluated: placeholder `postgres` on a non-local host fires (issue #73, condition B).
+  uri('app:${POSTGRES_PASSWORD:-postgres}', 'db.internal:5432/app'),
+];
+
+const MUST_NOT_MATCH = [
+  'postgresql://johndoe:randompassword@localhost:5432/mydb',
+  'mysql://root:root@127.0.0.1:3306/test',
+  'mongodb://admin:admin@localhost:27017',
+  'redis://:password@localhost:6379/0',
+  'amqp://guest:guest@localhost:5672/',
 ];
 
 describe('connection string validator', () => {
@@ -43,6 +54,15 @@ describe('connection string validator', () => {
     ['trailing quote', uri('app:secret', "localhost'")],
     ['trailing sentence period', uri('app:secret', 'localhost.')],
     ['Jinja password', uri('app:{{ db.password }}', 'db.prod.acme.io/x')],
+    ['shell default placeholder', uri('app:${DB_PW:-postgres}', 'db/app')],
+    ['shell default equal to user', uri('app:${DB_PW-app}', 'db/app')],
+    ['shell default := placeholder', uri('app:${DB_PW:=secret}', 'localhost/app')],
+    ['shell default = placeholder', uri('app:${DB_PW=secret}', 'localhost/app')],
+    ['empty shell default', uri('app:${DB_PW:-}', 'db.prod.acme.io/app')],
+    ['nested shell default', uri('app:${A:-${B}}', 'db.prod.acme.io/app')],
+    ['plain placeholder host {db_host}', uri('user:password', '{db_host}/x')],
+    ['jinja placeholder host', uri('user:password', '{{ db.host }}/x')],
+    ['angle placeholder host', uri('user:password', '<db-host>/x')],
     ['printf name', uri('app:%(pw)s', 'db.prod.acme.io/x')],
   ])('drops: %s', (_label, value) => {
     expect(isRealConnectionString(value)).toBe(false);
@@ -59,11 +79,19 @@ describe('connection string validator', () => {
     expect(isRealConnectionString(value)).toBe(true);
   });
 
+  test.each(MUST_NOT_MATCH)('ignores placeholder %s', (value) => {
+    expect(isRealConnectionString(value)).toBe(false);
+    expect(fires(value)).toBe(false);
+    expect(fires('DATABASE_URL=' + value)).toBe(false);
+  });
+
   test('stays linear on long hostile input', () => {
     const started = Date.now();
     isRealConnectionString(uri('a:pass', '.'.repeat(100_000) + '!'));
     isRealConnectionString(uri('a:' + '{'.repeat(100_000), 'db'));
     isRealConnectionString(uri('a:{{' + ' '.repeat(100_000), 'db'));
+    isRealConnectionString(uri('a:${A:-' + 'x'.repeat(100_000), 'db'));
+    isRealConnectionString(uri('a:${A:-' + '${'.repeat(100_000) + '}', 'db'));
     expect(Date.now() - started).toBeLessThan(500);
   });
 });
