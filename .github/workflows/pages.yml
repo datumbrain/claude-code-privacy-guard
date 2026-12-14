@@ -1,11 +1,12 @@
 name: Pages
 
+# The site describes what the released plugin does, so it is deployed only
+# when a release is published (scripts/release.sh runs `gh release create`),
+# from that release's tag. To redeploy by hand, run this workflow and pick a
+# release tag as the ref.
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'site/**'
-      - '.github/workflows/pages.yml'
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
