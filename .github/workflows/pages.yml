@@ -27,8 +27,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
+        id: pages
+      # The site is a SvelteKit app in site/, prerendered to static files.
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: site/.nvmrc
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      # Same target as locally: clean, npm ci, type check, static build.
+      - run: make site-build
+        env:
+          BASE_PATH: ${{ steps.pages.outputs.base_path }}
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: site
+          path: site/build
       - id: deployment
         uses: actions/deploy-pages@v4
