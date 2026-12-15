@@ -49,7 +49,7 @@ export function buildHookResponse(result: ScanResult, mode: PromptGuardMode): Ho
   if (mode === 'warn') {
     return {
       systemMessage:
-        `CCPG: Claude Code Privacy Guard detected sensitive data (warn mode - prompt allowed through)\n\n` +
+        `🛡️ CCPG: Claude Code Privacy Guard detected sensitive data (warn mode - prompt allowed through)\n\n` +
         `Found ${result.findings.length} sensitive item(s):\n${findingsList}\n\n${summary}`,
     };
   }
@@ -58,7 +58,7 @@ export function buildHookResponse(result: ScanResult, mode: PromptGuardMode): Ho
     return {
       decision: 'block',
       reason:
-        `CCPG: Claude Code Privacy Guard blocked this prompt\n\n` +
+        `🛡️ CCPG: Claude Code Privacy Guard blocked this prompt\n\n` +
         `Found ${result.findings.length} sensitive item(s):\n${findingsList}\n\n${summary}\n\n` +
         `Claude Code's hook API can't resubmit a modified prompt automatically, so here's a cleaned copy you can paste instead:\n\n` +
         `---\n${result.redactedText}\n---\n\n` +
@@ -70,7 +70,7 @@ export function buildHookResponse(result: ScanResult, mode: PromptGuardMode): Ho
   return {
     decision: 'block',
     reason:
-      `CCPG: Claude Code Privacy Guard blocked this prompt\n\n` +
+      `🛡️ CCPG: Claude Code Privacy Guard blocked this prompt\n\n` +
       `Found ${result.findings.length} sensitive item(s):\n${findingsList}\n\n${summary}\n\n` +
       `Please remove or anonymize sensitive data before proceeding.\n` +
       `To disable a rule, add its ID to "disabledRules" in .privacy-guard.json.\n` +

@@ -481,7 +481,7 @@ function preDecision(decision, reason, escalatedFrom) {
         hookSpecificOutput: {
             hookEventName: 'PreToolUse',
             permissionDecision: decision,
-            permissionDecisionReason: `CCPG: Claude Code Privacy Guard - ${reason}`,
+            permissionDecisionReason: `🛡️ CCPG: Claude Code Privacy Guard - ${reason}`,
         },
     };
 }
@@ -839,7 +839,7 @@ function warnOutput(findings, tool, truncatedNote = '') {
         : `CCPG (Claude Code Privacy Guard) detected ${count} secret or PII value(s) in the ${tool} output (${titles}). ` +
             'Do not repeat, quote, log, or transmit these values. Refer to them only by name (for example "the API key in .env").';
     return {
-        systemMessage: `CCPG: Claude Code Privacy Guard - ${headline}\n${findingsSummary(findings)}` +
+        systemMessage: `🛡️ CCPG: Claude Code Privacy Guard - ${headline}\n${findingsSummary(findings)}` +
             (rotate ? '\nConsider rotating these credentials.' : '') +
             truncatedNote,
         hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext },
@@ -881,10 +881,10 @@ function redactOutput(input, findings, tool, truncatedNote) {
         })();
     const lines = [];
     if (redacted.length > 0) {
-        lines.push(`CCPG: Claude Code Privacy Guard redacted ${redacted.length} sensitive item(s) from ${tool} output before Claude saw them:\n${findingsSummary(redacted)}`);
+        lines.push(`🛡️ CCPG: Claude Code Privacy Guard redacted ${redacted.length} sensitive item(s) from ${tool} output before Claude saw them:\n${findingsSummary(redacted)}`);
     }
     if (missed.length > 0) {
-        lines.push(`${redacted.length > 0 ? '' : 'CCPG: Claude Code Privacy Guard - '}Warning: ${missed.length} item(s) could not be redacted ` +
+        lines.push(`${redacted.length > 0 ? '' : '🛡️ CCPG: Claude Code Privacy Guard - '}Warning: ${missed.length} item(s) could not be redacted ` +
             `(they span several output fields) and are now in the conversation:\n${findingsSummary(missed)}` +
             (missed.some((f) => ROTATABLE_CATEGORIES.has(f.category)) ? '\nConsider rotating these credentials.' : ''));
     }
@@ -929,7 +929,7 @@ export function checkPostToolUse(input, guard, scanner) {
             return null;
         // Nothing found in the scanned part, but the rest went unchecked: say so.
         return {
-            systemMessage: `CCPG: Claude Code Privacy Guard - ${tool} output was longer than maxScanBytes (${guard.maxScanBytes}); ` +
+            systemMessage: `🛡️ CCPG: Claude Code Privacy Guard - ${tool} output was longer than maxScanBytes (${guard.maxScanBytes}); ` +
                 'only the first part was scanned, so anything beyond it reached Claude unchecked.',
             hookSpecificOutput: { hookEventName: 'PostToolUse' },
         };

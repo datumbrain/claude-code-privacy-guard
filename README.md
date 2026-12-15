@@ -6,7 +6,7 @@
 
 A privacy-first plugin for Claude Code. Coding agents don't only see what you type: they read files and run commands on their own, and one `cat .env` puts your credentials in the model's context. CCPG (Claude Code Privacy Guard) checks every path a secret can take - your prompts, the agent's tool calls, the files it reads, and the output it gets back. It **blocks** the leak before it reaches the AI, and when a secret turns up in a command's output anyway, it **redacts** it before Claude sees it. It keeps protecting in auto mode, where nobody is approving tool calls.
 
-Every message it shows starts with `CCPG: Claude Code Privacy Guard`, so you always know which tool stopped something.
+Every message it shows starts with `🛡️ CCPG: Claude Code Privacy Guard`, so you always know which tool stopped something.
 
 ![Claude Code Privacy Guard Screenshot](./assets/claude-code-privacy-guard-ss.svg)
 
@@ -127,7 +127,7 @@ My API key is sk-proj-1234567890abcdefghij and email is john@acme-corp.io
 
 **Result:**
 ```
-CCPG: Claude Code Privacy Guard blocked this prompt
+🛡️ CCPG: Claude Code Privacy Guard blocked this prompt
 
 Found 2 sensitive item(s):
   - OpenAI API Key (openai-api-key): sk-p…ghij
@@ -149,7 +149,7 @@ To always allow this exact value, add it to "allowedValues" (or a matching regex
 ```
 Read(.env)
   Not run · permission denied
-  CCPG: Claude Code Privacy Guard - .env usually holds credentials. Reading
+  🛡️ CCPG: Claude Code Privacy Guard - .env usually holds credentials. Reading
   it would put them into the conversation. Blocked rather than asked because this session is
   in "auto" permission mode, where a confirmation prompt would not reach you.
   To allow it, add the path to "toolGuard.allowedPaths" in .privacy-guard.json,
@@ -173,7 +173,7 @@ app:
 
 **What you see:**
 ```
-CCPG: Claude Code Privacy Guard redacted 1 sensitive item(s) from Bash output before Claude saw them:
+🛡️ CCPG: Claude Code Privacy Guard redacted 1 sensitive item(s) from Bash output before Claude saw them:
   - Database Connection String with Credentials (database-connection-string-credentials): post…5432
 ```
 
