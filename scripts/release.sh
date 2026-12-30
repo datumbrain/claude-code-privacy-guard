@@ -17,6 +17,15 @@ if [[ -n "$(git status --porcelain)" ]]; then
   exit 1
 fi
 
+# One release per commit: if HEAD already carries a tag there is nothing new to
+# ship, so stop before offering a next version.
+git fetch -q --tags
+released="$(git tag --points-at HEAD | paste -sd ' ' -)"
+if [[ -n "$released" ]]; then
+  echo "Commit $(git rev-parse --short HEAD) is already released as ${released}. Nothing new to release."
+  exit 1
+fi
+
 current="$(node -p 'require("./package.json").version')"
 IFS=. read -r maj min pat <<<"$current"
 
@@ -33,7 +42,6 @@ case "$choice" in
 esac
 echo "${version}"
 
-git fetch -q --tags
 if git rev-parse -q --verify "refs/tags/${version}" >/dev/null || git ls-remote --exit-code --tags origin "${version}" >/dev/null; then
   echo "Tag ${version} already exists. Aborting."
   exit 1
