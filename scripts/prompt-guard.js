@@ -16,6 +16,7 @@ import { fileURLToPath } from 'url';
 import { buildScanner, getCacheDir, readPluginVersion } from '../dist/hook/setup.js';
 import { ConfigLoader } from '../dist/config/loader.js';
 import { buildHookResponse } from '../dist/hook/response.js';
+import { copyToClipboard } from '../dist/hook/clipboard.js';
 import { recordPrompt } from '../dist/hook/stats.js';
 import * as path from 'path';
 
@@ -133,9 +134,9 @@ try {
     finish('stdin-read-error', 1);
   }
 
-  // Load user configuration (.privacy-guard.json, searched upward from cwd)
-  const configPath = ConfigLoader.findConfig();
-  const config = new ConfigLoader(configPath ?? undefined).getConfig();
+  // Load user configuration: the nearest .privacy-guard.json, searched upward
+  // from cwd, layered over the global one in the home directory.
+  const { config, configPath } = ConfigLoader.load();
 
   if (config.enabled === false) {
     noticeIfDisabled(extractSessionId(rawStdin));
@@ -145,7 +146,7 @@ try {
   // Same rules, cache, PII opt-ins, disabledRules and allowlists as the tool guard.
   const scanner = buildScanner({
     config,
-    configPath: configPath ?? null,
+    configPath,
     defaultRulesPath: fileURLToPath(new URL('../data/gitleaks-rules.json', import.meta.url)),
     version: readPluginVersion(fileURLToPath(new URL('../package.json', import.meta.url))),
   });
@@ -158,10 +159,12 @@ try {
 
   // React to findings per the configured mode: "block" (default) rejects the
   // prompt outright, "redact" also blocks (the hook API can't rewrite the
-  // prompt) but hands back a copy-pasteable cleaned version, and "warn"
+  // prompt) but hands back a cleaned version, on the clipboard too, and "warn"
   // allows the prompt through with a visible systemMessage.
   const mode = config.mode ?? 'block';
-  const response = buildHookResponse(result, mode);
+  const copied =
+    mode === 'redact' && config.copyCleanedPrompt && result.findings.length > 0 && copyToClipboard(result.redactedText);
+  const response = buildHookResponse(result, mode, copied);
 
   if (response) {
     console.log(JSON.stringify(response, null, 2));

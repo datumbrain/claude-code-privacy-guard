@@ -1,5 +1,10 @@
 {
+  "mode": "redact",
   "toolGuard": {
-    "allowedPaths": ["tests/**", "README.md", "site/**"]
+    "allowedPaths": [
+      "tests/**",
+      "README.md",
+      "site/**"
+    ]
   }
 }

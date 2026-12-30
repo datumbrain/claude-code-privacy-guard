@@ -15,6 +15,9 @@ export function parseSettings(input) {
     if (typeof input.enabled !== 'boolean') {
         throw new Error('enabled must be a boolean');
     }
+    if (typeof input.copyCleanedPrompt !== 'boolean') {
+        throw new Error('copyCleanedPrompt must be a boolean');
+    }
     if (typeof input.mode !== 'string' || !VALID_MODES.includes(input.mode)) {
         throw new Error(`mode must be one of ${VALID_MODES.join(', ')}`);
     }
@@ -28,6 +31,7 @@ export function parseSettings(input) {
     return {
         enabled: input.enabled,
         mode: input.mode,
+        copyCleanedPrompt: input.copyCleanedPrompt,
         externalRulesMode: input.externalRulesMode,
         externalRulesJsonPath: input.externalRulesJsonPath.trim(),
     };

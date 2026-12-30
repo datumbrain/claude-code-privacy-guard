@@ -247,7 +247,7 @@ describe('overlapping findings (issue #4)', () => {
 
   test('redacts the overlapping span exactly once', () => {
     const result = scanner.scan(input);
-    expect(result.redactedText).toBe('header: <AUTH_TOKEN> end');
+    expect(result.redactedText).toBe('header: <BEARER_TOKEN> end');
   });
 });
 
@@ -357,7 +357,7 @@ describe('scanned input length cap (issue #21)', () => {
     const result = scanner.scan('key: AKIAZ7QWERTYUIOPASDF');
 
     expect(result.findings).toHaveLength(1);
-    expect(result.redactedText).toBe('key: <SECRET>');
+    expect(result.redactedText).toBe('key: <AWS_API_KEY>');
   });
 });
 
@@ -465,13 +465,13 @@ describe('twilio-account-sid rule', () => {
     expect(result.findings.some((f) => f.ruleId === 'twilio-account-sid')).toBe(true);
   });
 
-  test('redacts as a low-severity identifier with partial-mask', () => {
+  test('redacts as a low-severity identifier with a named placeholder', () => {
     const result = scanner.scan('AC00000000000000000000000000000000');
     const finding = result.findings.find((f) => f.ruleId === 'twilio-account-sid') as NonNullable<
       ReturnType<typeof result.findings.find>
     >;
     expect(finding.severity).toBe('low');
-    expect(finding.redactedValue).toContain('***');
+    expect(finding.redactedValue).toBe('<TWILIO_ACCOUNT_SID>');
   });
 
   test.each(['ACxxxx', 'the account SID starts with AC'])(
@@ -545,12 +545,12 @@ describe('database-connection-string-credentials rule', () => {
     expect(result.findings.some((f) => f.ruleId === 'database-connection-string-credentials')).toBe(true);
   });
 
-  test('redacts with partial info preserved (partial-mask)', () => {
+  test('redacts with a named placeholder, keeping none of the value', () => {
     const result = scanner.scan('postgres://user:EXAMPLEpassword@db.example.com:5432/mydb');
     const finding = result.findings.find(
       (f) => f.ruleId === 'database-connection-string-credentials'
     ) as NonNullable<ReturnType<typeof result.findings.find>>;
-    expect(finding.redactedValue).toContain('***');
+    expect(finding.redactedValue).toBe('<DATABASE_CONNECTION_STRING_WITH_CREDENTIALS>');
     expect(finding.redactedValue).not.toContain('EXAMPLEpassword');
   });
 

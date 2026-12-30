@@ -39,10 +39,10 @@ const ENVELOPE = {
 
 describe('hook stdin payload handling', () => {
   test('redact mode returns the cleaned prompt, not the JSON envelope', () => {
-    const response = runHook(JSON.stringify(ENVELOPE), { mode: 'redact' });
+    const response = runHook(JSON.stringify(ENVELOPE), { mode: 'redact', copyCleanedPrompt: false });
 
     expect(response?.decision).toBe('block');
-    expect(response?.reason).toContain('---\nmy email is <PII_1>\n---');
+    expect(response?.reason).toContain('---\nmy email is <EMAIL_ADDRESS_1>\n---');
     expect(response?.reason).not.toContain('session_id');
     expect(response?.reason).not.toContain('hook_event_name');
   });

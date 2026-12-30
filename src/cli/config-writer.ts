@@ -8,6 +8,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { ConfigLoader } from '../config/loader.js';
+import { AllowlistPayload, SettingsPayload } from './validate.js';
 
 /**
  * Resolves which config file to edit. An existing project-level config
@@ -30,42 +31,40 @@ export function writeDisabledRules(configPath: string, disabledRules: string[]):
 }
 
 /**
- * Writes the top-level toggles (enabled, mode, external rules source) the
- * settings panel owns. An empty externalRulesJsonPath means "use the
- * built-in default list", so the key is removed rather than written as "".
+ * Writes the settings-panel keys that differ from what the panel showed. In a
+ * project config the untouched ones stay inherited from the global config
+ * instead of being pinned in the project file. An empty externalRulesJsonPath
+ * means "use the bundled list": the key is removed from the global config, and
+ * written as null in a project one, where removing it would inherit again.
  */
-export function writeSettings(
-  configPath: string,
-  settings: {
-    enabled: boolean;
-    mode: string;
-    externalRulesMode: string;
-    externalRulesJsonPath: string;
+export function writeSettings(configPath: string, settings: SettingsPayload, shown: SettingsPayload): void {
+  const keys = changedKeys(settings, shown) as Record<string, unknown>;
+  if (keys.externalRulesJsonPath === '') {
+    keys.externalRulesJsonPath = isGlobalConfigPath(configPath) ? undefined : null;
   }
-): void {
-  writeConfigKeys(configPath, {
-    enabled: settings.enabled,
-    mode: settings.mode,
-    externalRulesMode: settings.externalRulesMode,
-    externalRulesJsonPath: settings.externalRulesJsonPath || undefined,
-  });
+  writeConfigKeys(configPath, keys);
 }
 
 /**
- * Merges the given keys into the config file, preserving every other key and
- * the sort order the UI sends. Allowlist entries are written in the order the
- * user added them (unlike disabledRules, which is sorted for a stable diff),
- * since the list is hand-curated and order carries intent.
+ * Writes the allowlists that differ from what the UI showed, preserving every
+ * other key. Entries are written in the order the user added them (unlike
+ * disabledRules, which is sorted for a stable diff), since the list is
+ * hand-curated and order carries intent.
  */
 export function writeAllowlists(
   configPath: string,
-  allowlists: { allowedDomains: string[]; allowedValues: string[]; allowedPatterns: string[] }
+  allowlists: AllowlistPayload,
+  shown?: AllowlistPayload
 ): void {
-  writeConfigKeys(configPath, {
-    allowedDomains: allowlists.allowedDomains,
-    allowedValues: allowlists.allowedValues,
-    allowedPatterns: allowlists.allowedPatterns,
-  });
+  const { allowedDomains, allowedValues, allowedPatterns } = allowlists;
+  const next = { allowedDomains, allowedValues, allowedPatterns };
+  writeConfigKeys(configPath, shown ? changedKeys(next, shown) : next);
+}
+
+function changedKeys<T extends object>(next: T, shown: T): Partial<T> {
+  return Object.fromEntries(
+    Object.entries(next).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(shown[key as keyof T]))
+  ) as Partial<T>;
 }
 
 export function writeConfigKeys(configPath: string, keys: Record<string, unknown>): void {
@@ -80,6 +79,7 @@ export function writeConfigKeys(configPath: string, keys: Record<string, unknown
     }
   }
 
+  if (Object.keys(keys).length === 0) return;
   const updated = { ...existing, ...keys };
   fs.writeFileSync(configPath, JSON.stringify(updated, null, 2) + '\n', 'utf-8');
 }

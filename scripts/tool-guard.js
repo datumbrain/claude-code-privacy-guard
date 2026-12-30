@@ -66,9 +66,9 @@ try {
   const input = JSON.parse(readFileSync(0, 'utf-8'));
   const event = input.hook_event_name;
 
-  // Config is searched upward from the session's cwd when Claude Code gives it.
-  const configPath = ConfigLoader.findConfig(typeof input.cwd === 'string' ? input.cwd : process.cwd());
-  const config = new ConfigLoader(configPath ?? undefined).getConfig();
+  // Config is searched upward from the session's cwd when Claude Code gives it,
+  // and layered over the global one.
+  const { config, configPath } = ConfigLoader.load(typeof input.cwd === 'string' ? input.cwd : process.cwd());
   const guard = resolveToolGuardConfig(config.toolGuard);
 
   if (config.enabled === false || !guard.enabled) {

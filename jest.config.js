@@ -1,3 +1,14 @@
+import { mkdtempSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+
+// The hooks layer project configs over ~/.privacy-guard.json. Give the tests
+// (and the hook processes they start) an empty home, so results don't depend
+// on the developer's own global config.
+const home = mkdtempSync(join(tmpdir(), 'privacy-guard-home-'));
+process.env.HOME = home;
+process.env.USERPROFILE = home;
+
 export default {
   testEnvironment: 'node',
   transform: {

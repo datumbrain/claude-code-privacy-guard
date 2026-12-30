@@ -3,6 +3,7 @@
  * three allowlists) in .privacy-guard.json without disturbing any other keys
  * the user has set.
  */
+import { AllowlistPayload, SettingsPayload } from './validate.js';
 /**
  * Resolves which config file to edit. An existing project-level config
  * (found by searching upward from cwd) always wins, since it's an explicit
@@ -15,25 +16,18 @@ export declare function resolveConfigPath(startDir?: string): string;
 export declare function isGlobalConfigPath(configPath: string): boolean;
 export declare function writeDisabledRules(configPath: string, disabledRules: string[]): void;
 /**
- * Writes the top-level toggles (enabled, mode, external rules source) the
- * settings panel owns. An empty externalRulesJsonPath means "use the
- * built-in default list", so the key is removed rather than written as "".
+ * Writes the settings-panel keys that differ from what the panel showed. In a
+ * project config the untouched ones stay inherited from the global config
+ * instead of being pinned in the project file. An empty externalRulesJsonPath
+ * means "use the bundled list": the key is removed from the global config, and
+ * written as null in a project one, where removing it would inherit again.
  */
-export declare function writeSettings(configPath: string, settings: {
-    enabled: boolean;
-    mode: string;
-    externalRulesMode: string;
-    externalRulesJsonPath: string;
-}): void;
+export declare function writeSettings(configPath: string, settings: SettingsPayload, shown: SettingsPayload): void;
 /**
- * Merges the given keys into the config file, preserving every other key and
- * the sort order the UI sends. Allowlist entries are written in the order the
- * user added them (unlike disabledRules, which is sorted for a stable diff),
- * since the list is hand-curated and order carries intent.
+ * Writes the allowlists that differ from what the UI showed, preserving every
+ * other key. Entries are written in the order the user added them (unlike
+ * disabledRules, which is sorted for a stable diff), since the list is
+ * hand-curated and order carries intent.
  */
-export declare function writeAllowlists(configPath: string, allowlists: {
-    allowedDomains: string[];
-    allowedValues: string[];
-    allowedPatterns: string[];
-}): void;
+export declare function writeAllowlists(configPath: string, allowlists: AllowlistPayload, shown?: AllowlistPayload): void;
 export declare function writeConfigKeys(configPath: string, keys: Record<string, unknown>): void;

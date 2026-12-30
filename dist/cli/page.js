@@ -8,8 +8,8 @@ export function renderPage(rules, allowlists, settings, token, configPath, isGlo
     const allowlistsJson = JSON.stringify(allowlists).replace(/</g, '\\u003c');
     const settingsJson = JSON.stringify(settings).replace(/</g, '\\u003c');
     const scopeLabel = isGlobal
-        ? 'Global config - applies to every project unless it has its own .privacy-guard.json'
-        : 'Project-level override';
+        ? 'Global config - applies to every project, except for keys a project sets in its own .privacy-guard.json'
+        : 'Project config - shows your global settings where this project sets nothing; a change here is saved for this project only';
     return `<!doctype html>
 <html>
 <head>
@@ -61,7 +61,8 @@ export function renderPage(rules, allowlists, settings, token, configPath, isGlo
   .field-error { flex-basis: 100%; font-size: 0.8rem; color: #dc2626; }
   .setting { margin-bottom: 1.5rem; max-width: 560px; }
   .setting label.title { display: block; font-weight: 600; margin-bottom: 0.25rem; }
-  .setting .hint { font-size: 0.8rem; color: #888; margin: 0.15rem 0 0.5rem; }
+  .setting .hint, .setting-toggle + .hint { font-size: 0.8rem; color: #888; margin: 0.15rem 0 0.5rem; }
+  .setting-toggle + .hint { margin-bottom: 1.5rem; }
   .setting select, .setting input[type="text"] { padding: 0.45rem 0.65rem; border-radius: 6px; border: 1px solid #8888; font-size: 0.9rem; font: inherit; background: none; color: inherit; min-width: 220px; }
   .setting input[type="text"] { width: 100%; font-family: ui-monospace, monospace; }
   .setting-toggle { display: flex; align-items: center; gap: 0.6rem; }
@@ -97,10 +98,16 @@ export function renderPage(rules, allowlists, settings, token, configPath, isGlo
       <p class="hint">What happens when a finding is detected in a prompt.</p>
       <div class="mode-options">
         <label><input type="radio" name="mode" value="block"> <span>Block <span class="mode-desc">- stop the prompt from reaching Claude; you must remove or allowlist the finding first.</span></span></label>
-        <label><input type="radio" name="mode" value="redact"> <span>Redact <span class="mode-desc">- still blocks the prompt (the hook API can't resubmit it for you), but the block message includes a cleaned, copy-pasteable version with findings replaced by placeholders.</span></span></label>
+        <label><input type="radio" name="mode" value="redact"> <span>Block + cleaned copy <span class="mode-desc">- also stops the prompt, and gives you a version with findings replaced by placeholders to paste and send. Saved as <code>"redact"</code>.</span></span></label>
         <label><input type="radio" name="mode" value="warn"> <span>Warn <span class="mode-desc">- let the prompt through unchanged, just report what was found.</span></span></label>
       </div>
     </div>
+
+    <div class="setting setting-toggle">
+      <input type="checkbox" id="setting-copy">
+      <label class="title" for="setting-copy">Put the cleaned copy on the clipboard</label>
+    </div>
+    <p class="hint" style="margin-top: -1rem;">Only used by "Block + cleaned copy". Replaces whatever is on your clipboard.</p>
 
     <div class="setting">
       <label class="title" for="setting-external-mode">External rule set</label>
@@ -274,10 +281,12 @@ for (const tab of document.querySelectorAll('[role="tab"]')) {
 // ---- Settings ----
 
 const enabledCb = document.getElementById('setting-enabled');
+const copyCb = document.getElementById('setting-copy');
 const externalModeSel = document.getElementById('setting-external-mode');
 const externalPathInput = document.getElementById('setting-external-path');
 
 enabledCb.checked = SETTINGS.enabled;
+copyCb.checked = SETTINGS.copyCleanedPrompt;
 externalModeSel.value = SETTINGS.externalRulesMode;
 externalPathInput.value = SETTINGS.externalRulesJsonPath;
 for (const radio of document.querySelectorAll('input[name="mode"]')) {
@@ -291,6 +300,7 @@ function scheduleSaveSettings() {
 }
 
 enabledCb.addEventListener('change', scheduleSaveSettings);
+copyCb.addEventListener('change', scheduleSaveSettings);
 externalModeSel.addEventListener('change', scheduleSaveSettings);
 externalPathInput.addEventListener('input', scheduleSaveSettings);
 for (const radio of document.querySelectorAll('input[name="mode"]')) {
@@ -310,6 +320,7 @@ async function saveSettings() {
   const payload = {
     enabled: enabledCb.checked,
     mode,
+    copyCleanedPrompt: copyCb.checked,
     externalRulesMode: externalModeSel.value,
     externalRulesJsonPath: externalPathInput.value.trim(),
   };

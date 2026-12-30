@@ -20,6 +20,7 @@ const VALID_EXTERNAL_RULES_MODES = ['coding-only', 'all'];
 export interface SettingsPayload {
   enabled: boolean;
   mode: PromptGuardMode;
+  copyCleanedPrompt: boolean;
   externalRulesMode: 'coding-only' | 'all';
   externalRulesJsonPath: string;
 }
@@ -31,11 +32,15 @@ export interface SettingsPayload {
 export function parseSettings(input: {
   enabled?: unknown;
   mode?: unknown;
+  copyCleanedPrompt?: unknown;
   externalRulesMode?: unknown;
   externalRulesJsonPath?: unknown;
 }): SettingsPayload {
   if (typeof input.enabled !== 'boolean') {
     throw new Error('enabled must be a boolean');
+  }
+  if (typeof input.copyCleanedPrompt !== 'boolean') {
+    throw new Error('copyCleanedPrompt must be a boolean');
   }
   if (typeof input.mode !== 'string' || !VALID_MODES.includes(input.mode as PromptGuardMode)) {
     throw new Error(`mode must be one of ${VALID_MODES.join(', ')}`);
@@ -53,6 +58,7 @@ export function parseSettings(input: {
   return {
     enabled: input.enabled,
     mode: input.mode as PromptGuardMode,
+    copyCleanedPrompt: input.copyCleanedPrompt,
     externalRulesMode: input.externalRulesMode as 'coding-only' | 'all',
     externalRulesJsonPath: input.externalRulesJsonPath.trim(),
   };

@@ -78,6 +78,8 @@ export type PromptGuardMode = 'block' | 'redact' | 'warn';
 export interface PrivacyGuardConfig {
     enabled: boolean;
     mode: PromptGuardMode;
+    /** In "redact" mode, also put the cleaned prompt on the clipboard. Default true. */
+    copyCleanedPrompt: boolean;
     allowedDomains: string[];
     disabledRules: string[];
     externalRulesJsonPath?: string;

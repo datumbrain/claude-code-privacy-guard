@@ -16,14 +16,14 @@ import { BUILTIN_RULES, loadExternalRulesFromJson } from '../scanner/detectors.j
 import { ConfigLoader } from '../config/loader.js';
 import { renderPage, RuleRow } from './page.js';
 import { resolveConfigPath, isGlobalConfigPath, writeDisabledRules, writeAllowlists, writeSettings } from './config-writer.js';
-import { parseAllowlists, validateAllowedPattern, parseSettings, isLoopbackHost, AllowlistPayload } from './validate.js';
+import { parseAllowlists, validateAllowedPattern, parseSettings, isLoopbackHost, AllowlistPayload, SettingsPayload } from './validate.js';
 
 const INACTIVITY_TIMEOUT_MS = 10 * 60 * 1000;
 
 export async function startRulesServer(): Promise<void> {
   const configPath = resolveConfigPath();
-  const configLoader = new ConfigLoader(configPath);
-  const config = configLoader.getConfig();
+  // Show what actually applies: a project config layered over the global one.
+  const config = new ConfigLoader(configPath, ConfigLoader.findGlobalConfig() ?? undefined).getConfig();
 
   const defaultExternalRulesPath = fileURLToPath(new URL('../../data/gitleaks-rules.json', import.meta.url));
   // Relative to the config file's directory, exactly as the hooks resolve it.
@@ -51,9 +51,10 @@ export async function startRulesServer(): Promise<void> {
     allowedPatterns: [...config.allowedPatterns],
   };
 
-  const settings = {
+  const settings: SettingsPayload = {
     enabled: config.enabled,
     mode: config.mode,
+    copyCleanedPrompt: config.copyCleanedPrompt,
     externalRulesMode: config.externalRulesMode ?? 'coding-only',
     externalRulesJsonPath: config.externalRulesJsonPath ?? '',
   };
@@ -105,7 +106,7 @@ export async function startRulesServer(): Promise<void> {
 
         if (isAllowlistSave) {
           const next = parseAllowlists(parsed);
-          writeAllowlists(configPath, next);
+          writeAllowlists(configPath, next, allowlists);
           allowlists.allowedDomains = next.allowedDomains;
           allowlists.allowedValues = next.allowedValues;
           allowlists.allowedPatterns = next.allowedPatterns;
@@ -139,11 +140,8 @@ export async function startRulesServer(): Promise<void> {
         }
 
         const next = parseSettings(parsed);
-        writeSettings(configPath, next);
-        settings.enabled = next.enabled;
-        settings.mode = next.mode;
-        settings.externalRulesMode = next.externalRulesMode;
-        settings.externalRulesJsonPath = next.externalRulesJsonPath;
+        writeSettings(configPath, next, settings);
+        Object.assign(settings, next);
 
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ ok: true, settings: next }));
@@ -188,7 +186,7 @@ export async function startRulesServer(): Promise<void> {
   const url = `http://127.0.0.1:${port}/`;
 
   console.log(`Privacy Guard rules editor running at ${url}`);
-  console.log(`Config file: ${configPath}${isGlobalConfigPath(configPath) ? ' (global - applies to every project unless it has its own .privacy-guard.json)' : ' (project-level override)'}`);
+  console.log(`Config file: ${configPath}${isGlobalConfigPath(configPath) ? ' (global - applies to every project, except for keys a project sets in its own .privacy-guard.json)' : ' (project-level - keys set here override your global config)'}`);
   console.log(`Loaded ${rules.length} rules (${disabledRules.size} currently disabled).`);
   console.log(
     `Allowlists: ${allowlists.allowedDomains.length} domains, ${allowlists.allowedValues.length} values, ${allowlists.allowedPatterns.length} patterns.`

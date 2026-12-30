@@ -3,7 +3,8 @@
  * on `mode`. The hook protocol has no field that rewrites/replaces the
  * submitted prompt (see README "Block, Redact, or Warn?") - so `redact` mode
  * still blocks, but hands back a copy-pasteable cleaned prompt instead of
- * making the user manually retype it.
+ * making the user manually retype it. The caller may also put that copy on the
+ * clipboard, and says so through `copied`.
  */
 /**
  * Mask a matched secret/PII value down to a short, non-recoverable hint,
@@ -27,7 +28,7 @@ function formatSummary(result) {
  * Returns the JSON payload to print for a scan with findings, or null when
  * there is nothing to report (caller should allow the prompt silently).
  */
-export function buildHookResponse(result, mode) {
+export function buildHookResponse(result, mode, copied = false) {
     if (result.findings.length === 0)
         return null;
     const findingsList = formatFindingsList(result);
@@ -43,7 +44,9 @@ export function buildHookResponse(result, mode) {
             decision: 'block',
             reason: `🛡️ CCPG: Claude Code Privacy Guard blocked this prompt\n\n` +
                 `Found ${result.findings.length} sensitive item(s):\n${findingsList}\n\n${summary}\n\n` +
-                `Claude Code's hook API can't resubmit a modified prompt automatically, so here's a cleaned copy you can paste instead:\n\n` +
+                (copied
+                    ? `A cleaned copy is on your clipboard - paste it and send:\n\n`
+                    : `Claude Code's hook API can't resubmit a modified prompt automatically, so here's a cleaned copy you can paste instead:\n\n`) +
                 `---\n${result.redactedText}\n---\n\n` +
                 `To disable a rule, add its ID to "disabledRules" in .privacy-guard.json.\n` +
                 `To always allow this exact value, add it to "allowedValues" (or a matching regex to "allowedPatterns") in .privacy-guard.json.`,

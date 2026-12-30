@@ -186,7 +186,16 @@ Create a `.privacy-guard.json` file (searched upward from your current
 working directory, so a repo-root or home-directory config both work; when
 nothing is found up the tree, `~/.privacy-guard.json` is used, so the global
 config also covers projects outside your home directory) to override the
-defaults. List options (`allowedDomains`, `allowedValues`, `allowedPatterns`,
+defaults.
+
+A project config is layered over the global `~/.privacy-guard.json`: keys the
+project file sets win, and everything else comes from the global file.
+`toolGuard` and `piiProfile` are merged field by field. Lists are replaced, not
+joined, so a project's `disabledRules` is the whole list for that project. Only
+the nearest project file and the global one are read. To go back to the bundled
+rules in one project, set `externalRulesJsonPath` to `null` there.
+
+List options (`allowedDomains`, `allowedValues`, `allowedPatterns`,
 `disabledRules`) must be arrays of strings: a single string is read as a
 one-item list and anything else is ignored, both with a console warning. See `.privacy-guard.example.json` for a starter
 file.
@@ -194,7 +203,8 @@ file.
 | Option | Type | Default | Status |
 | --- | --- | --- | --- |
 | `enabled` | `boolean` | `true` | ✅ Implemented. Set to `false` to disable the plugin entirely without uninstalling it. |
-| `mode` | `"block" \| "redact" \| "warn"` | `"block"` | ✅ Implemented. `"block"` rejects the prompt outright. `"redact"` also blocks (the hook API can't rewrite a submitted prompt) but the block reason includes a cleaned, copy-pasteable version of your prompt so you don't have to retype it. `"warn"` lets the prompt through unchanged and shows a non-blocking warning with what was found. See [Block, Redact, or Warn?](#block-redact-or-warn). |
+| `mode` | `"block" \| "redact" \| "warn"` | `"block"` | ✅ Implemented. `"block"` rejects the prompt outright. `"redact"` also blocks (the hook API can't rewrite a submitted prompt) but the block reason includes a cleaned, copy-pasteable version of your prompt so you don't have to retype it (the rules editor calls this mode "Block + cleaned copy"). `"warn"` lets the prompt through unchanged and shows a non-blocking warning with what was found. See [Block, Redact, or Warn?](#block-redact-or-warn). |
+| `copyCleanedPrompt` | `boolean` | `true` | ✅ Implemented. In `"redact"` mode, also puts the cleaned prompt on your clipboard, replacing what was there, so you can paste and send. Uses `pbcopy` on macOS, `clip.exe` on Windows and WSL, and `wl-copy`, `xclip` or `xsel` on Linux. Skipped over SSH or when none is available; the block message always shows the copy too. |
 | `disabledRules` | `string[]` | `[]` | ✅ Implemented. Rule IDs to skip - see [Managing Rules](#managing-rules) below for how to discover and toggle IDs. |
 | `externalRulesJsonPath` | `string` | bundled `data/gitleaks-rules.json` | ✅ Implemented. Path (relative to the config file's directory) to a custom external regex dataset, replacing the bundled one. Entries may carry `flags`, `entropy`, `keywords`, `secretGroup` and `secretOnly` (see `data/gitleaks-rules.json` for the format). Patterns that look prone to catastrophic backtracking are skipped at load time (with a console warning) rather than risking a hang. |
 | `externalRulesMode` | `"coding-only" \| "all"` | `"coding-only"` | ✅ Implemented. `"coding-only"` filters the external dataset down to rules whose name/description mentions a coding-secret keyword (key, token, secret, password, private key, etc.) or that are marked `"coding": true`; `"all"` loads every external rule. Every bundled gitleaks rule is marked coding, so this only matters for a custom dataset. |
@@ -243,7 +253,7 @@ npx claude-code-privacy-guard rules
 
 This starts a local-only web UI (bound to `127.0.0.1`, never exposed to your network) with three tabs:
 
-- **Settings** - toggle `enabled`, pick the `mode` (block/redact/warn, with a short description of each), choose `externalRulesMode` (coding-only vs all), and set `externalRulesJsonPath`. Path changes only take effect the next time you run the rules editor.
+- **Settings** - toggle `enabled`, pick the `mode` (Block, Block + cleaned copy, or Warn), choose whether the cleaned copy goes on the clipboard, choose `externalRulesMode` (coding-only vs all), and set `externalRulesJsonPath`. Path changes only take effect the next time you run the rules editor.
 - **Rules** - every rule with its ID, title, severity, and category. Unchecking one saves it to `disabledRules`.
 - **Allowlists** - add/remove entries for `allowedDomains`, `allowedValues`, and `allowedPatterns`. Regexes are checked for validity and catastrophic backtracking as you type, using the same `safe-regex2` check the scanner applies at load time - so a pattern the UI accepts is one the scanner will actually use, and a rejected pattern never reaches your config.
 
@@ -251,7 +261,7 @@ Every change saves automatically, and only the keys shown in the UI are rewritte
 
 The UI doesn't have controls for `toolGuard` or `piiProfile` yet; set those in the JSON file (see [Configuration](#configuration)). The UI leaves them untouched.
 
-It edits whichever `.privacy-guard.json` `ConfigLoader.findConfig` would resolve for the directory you run it from: an existing project-level config always wins, but if none exists anywhere up the directory tree it falls back to `~/.privacy-guard.json` - a systemwide default that applies to every project, since CCPG is protecting you, not one repo. Run it from `~` (or any directory with no project-level config) to edit that global default; run it from inside a specific project to create or edit a project-level override instead. The page and console output both tell you which one you're editing.
+It edits whichever `.privacy-guard.json` `ConfigLoader.findConfig` would resolve for the directory you run it from: an existing project-level config comes first, but if none exists anywhere up the directory tree it falls back to `~/.privacy-guard.json` - a systemwide default that applies to every project, since CCPG is protecting you, not one repo. Run it from `~` (or any directory with no project-level config) to edit that global default; run it from inside a specific project to create or edit a project-level override instead. The page and console output both tell you which one you're editing. In a project config the UI shows the settings in effect, including those inherited from your global config, and saves only what you change.
 
 ## Development
 
@@ -303,6 +313,7 @@ CCPG reduces accidental leaks; it is not a sandbox. Worth knowing:
 - **Tool output redaction has limits.** The tool has already run, so its side effects remain, and telemetry such as OpenTelemetry spans captures the original output before the hook runs. Only the first `maxScanBytes` of the output are scanned; when output is longer, you are told that the rest went unchecked. A value split across output fields is only warned about, and images are not scanned. Older Claude Code versions without `updatedToolOutput` support show the original output. Claude only sees the redacted text, so when it edits a file that holds a redacted value it has to work around the marker: the value on disk stays intact, but check the diff, because an edit next to a marker can still disturb the formatting around it.
 - **File contents are only pre-scanned for `Read`.** For Bash, the guard checks which files a command reads and whether it dumps the environment, but it can't know what an arbitrary program will print (`python script.py`, `grep -r KEY .`). Those cases are caught after the run by `PostToolUse`, which redacts the output.
 - **MCP coverage is by argument name.** A server that names its path argument something else, or nests it inside another object, is not pre-checked, though its output is still covered by `PostToolUse`. Commands sent to an already running process, and screenshots, are not checked either.
+- **A project config can loosen the guard.** A cloned repo's `.privacy-guard.json` overrides your global settings for that project, so it can set `"enabled": false` or allowlist values. Check that file before you work in a repo you don't trust.
 - **The Bash check is not a full shell parser.** It handles quoting, redirection, pipes and `$(...)`, but a determined command can still get around it. It guards against an agent reading secrets by accident, not against someone trying to evade it.
 - **Opt-in PII detectors still ask on `Read`.** With `piiProfile` flags on, a file containing a matching card number, SSN or phone number asks first (and is denied in auto mode). Add the path to `toolGuard.allowedPaths` to allow it.
 - **Only some placeholder credentials are recognised.** Connection strings with a templated password, or a placeholder password such as `postgres://user:password@localhost` on a local or example host, are ignored. So are documented example values (AWS's `AKIAIOSFODNN7EXAMPLE`, the jwt.io sample token), fill-me-in values (`YOUR_API_KEY_HERE`, `<your-token>`, `replace-me`), filler such as `ghp_xxxx...`, `django-insecure-...` keys and values that name themselves (`test-api-key-123`). Other placeholders can still match; use `allowedValues` or `allowedPatterns` for ones your project uses.
@@ -312,7 +323,7 @@ CCPG reduces accidental leaks; it is not a sandbox. Worth knowing:
 Claude Code's `UserPromptSubmit` hook API doesn't support rewriting or replacing the prompt that was submitted - a hook can only block it (`decision: "block"`) or allow it through, optionally with an added message. That constrains what each `mode` can actually do:
 
 - **`block`** (default) - rejects the prompt outright. Sensitive data **never** reaches the AI, which is the safest option.
-- **`redact`** - also blocks the original prompt (there's no way to swap in a cleaned one automatically), but the block reason includes a redacted copy of your prompt (secrets/PII replaced with placeholders like `<EMAIL_1>`) that you can copy, paste, and resubmit instead of manually finding and removing the sensitive parts yourself.
+- **`redact`** ("Block + cleaned copy" in the rules editor) - also blocks the original prompt (there's no way to swap in a cleaned one automatically), but the block reason includes a redacted copy of your prompt (secrets/PII replaced with placeholders like `<EMAIL_ADDRESS_1>`) and puts that copy on your clipboard, so you can paste and send it instead of finding and removing the sensitive parts yourself. Set `copyCleanedPrompt` to `false` to leave the clipboard alone.
 - **`warn`** - lets the prompt through unchanged and shows a non-blocking warning listing what was detected. Use this if you want visibility without interruptions, e.g. while iterating on `allowedValues`/`allowedPatterns` for known false positives.
 
 ## Debugging

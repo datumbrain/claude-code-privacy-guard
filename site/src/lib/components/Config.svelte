@@ -3,7 +3,7 @@
     <div>
       <div class="label">Configuration</div>
       <h2 class="big">Zero config. Tunable when you want it.</h2>
-      <p class="intro">Drop a <code>.privacy-guard.json</code> in a repo root or your home directory. Or skip the JSON and run the local rules editor, bound to 127.0.0.1 only.</p>
+      <p class="intro">Drop a <code>.privacy-guard.json</code> in your home directory, and another in a repo root to override single settings there. Or skip the JSON and run the local rules editor, bound to 127.0.0.1 only.</p>
       <pre class="code" style="margin-top:24px"><span class="t-grn">$</span> npx claude-code-privacy-guard rules</pre>
     </div>
     <pre class="code">&#123;

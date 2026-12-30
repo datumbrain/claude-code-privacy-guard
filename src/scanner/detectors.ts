@@ -263,7 +263,7 @@ export const BUILTIN_RULES: DetectionRule[] = [
     category: 'internal-data',
     pattern: /\bAC[0-9a-fA-F]{32}\b/g,
     examples: ['AC00000000000000000000000000000000'],
-    redactionStrategy: 'partial-mask',
+    redactionStrategy: 'token-replace',
     enabled: true,
   },
   {
@@ -317,7 +317,7 @@ export const BUILTIN_RULES: DetectionRule[] = [
     // and the scheme may carry a SQLAlchemy driver (postgresql+asyncpg://).
     pattern: /\b(?:postgres(?:ql)?|mysql|mongodb|rediss?|amqps?)(?:\+[A-Za-z0-9]{1,20})?:\/\/[^\s:/@]*:[^\s/@]+@[^\s/@]+/g,
     examples: ['postgres://user:EXAMPLEpassword@db.example.com:5432/mydb'],
-    redactionStrategy: 'partial-mask',
+    redactionStrategy: 'token-replace',
     enabled: true,
     validate: (match) => isRealConnectionString(match),
   },

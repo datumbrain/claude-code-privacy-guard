@@ -13,6 +13,7 @@ export interface AllowlistPayload {
 export interface SettingsPayload {
     enabled: boolean;
     mode: PromptGuardMode;
+    copyCleanedPrompt: boolean;
     externalRulesMode: 'coding-only' | 'all';
     externalRulesJsonPath: string;
 }
@@ -23,6 +24,7 @@ export interface SettingsPayload {
 export declare function parseSettings(input: {
     enabled?: unknown;
     mode?: unknown;
+    copyCleanedPrompt?: unknown;
     externalRulesMode?: unknown;
     externalRulesJsonPath?: unknown;
 }): SettingsPayload;

@@ -61,7 +61,6 @@ function secretGroupIndex(rule, match) {
 }
 export class PrivacyScanner {
     rules;
-    counterMap = new Map();
     allowedDomains;
     allowedValues;
     allowedPatterns;
@@ -133,7 +132,6 @@ export class PrivacyScanner {
      * Scan text for sensitive data
      */
     scan(text, options = {}) {
-        this.counterMap.clear();
         const findings = [];
         // Only the first maxScanLength characters are run through the rule
         // engine; anything beyond that is reattached untouched below.
@@ -159,6 +157,8 @@ export class PrivacyScanner {
         kept.sort((a, b) => a.startIndex - b.startIndex);
         // Resolve overlaps so the same span is not redacted or counted twice
         const mergedFindings = this.mergeOverlappingFindings(kept, new Set([...GENERIC_RULE_IDS, ...(options.yieldingRuleIds ?? [])]));
+        // Number placeholders only now, so dropped findings leave no gaps
+        this.numberPlaceholders(mergedFindings);
         // Generate redacted text
         const redactedText = this.redactText(scannedText, mergedFindings) + unscannedTail;
         // Calculate risk metrics
@@ -221,7 +221,6 @@ export class PrivacyScanner {
                     spanText = text.slice(range[0], range[1]);
                 }
             }
-            const redactedValue = this.generateRedaction(rule, spanText);
             findings.push({
                 ruleId: rule.id,
                 title: rule.title,
@@ -230,7 +229,7 @@ export class PrivacyScanner {
                 match: spanText,
                 startIndex: spanStart,
                 endIndex: spanStart + spanText.length,
-                redactedValue,
+                redactedValue: this.generateRedaction(rule, spanText),
             });
         }
         return findings;
@@ -289,19 +288,36 @@ export class PrivacyScanner {
         return result;
     }
     /**
-     * Generate redacted placeholder
+     * Number the semantic placeholders per label: <EMAIL_ADDRESS_1>,
+     * <EMAIL_ADDRESS_2>, ... A repeated value keeps its number, so the reader can
+     * still tell which mentions refer to the same thing.
+     */
+    numberPlaceholders(findings) {
+        const semantic = new Set(this.rules.filter((r) => r.redactionStrategy === 'semantic').map((r) => r.id));
+        const seen = new Map();
+        for (const finding of findings) {
+            if (!semantic.has(finding.ruleId))
+                continue;
+            const label = finding.redactedValue.slice(1, -1);
+            const values = seen.get(label) ?? new Map();
+            seen.set(label, values);
+            if (!values.has(finding.match))
+                values.set(finding.match, values.size + 1);
+            finding.redactedValue = `<${label}_${values.get(finding.match)}>`;
+        }
+    }
+    /**
+     * Generate redacted placeholder. It is named after the rule, not its
+     * category, so Claude can tell what was removed: <EMAIL_ADDRESS_1>, not
+     * <PII_1>.
      */
     generateRedaction(rule, match) {
-        const category = rule.category.toUpperCase().replace('-', '_');
+        const toLabel = (s) => s.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+        const label = toLabel(rule.title) || toLabel(rule.category);
         switch (rule.redactionStrategy) {
-            case 'semantic': {
-                // Use counters for semantic placeholders like <EMAIL_1>
-                const count = (this.counterMap.get(rule.id) || 0) + 1;
-                this.counterMap.set(rule.id, count);
-                return `<${category}_${count}>`;
-            }
+            case 'semantic': // numbered later, see numberPlaceholders
             case 'token-replace':
-                return `<${category}>`;
+                return `<${label}>`;
             case 'partial-mask':
                 if (match.length <= 8)
                     return '***';

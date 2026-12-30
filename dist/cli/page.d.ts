@@ -19,6 +19,7 @@ export interface Allowlists {
 export interface Settings {
     enabled: boolean;
     mode: string;
+    copyCleanedPrompt: boolean;
     externalRulesMode: string;
     externalRulesJsonPath: string;
 }

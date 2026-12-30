@@ -1,6 +1,7 @@
 {
   "enabled": true,
   "mode": "block",
+  "copyCleanedPrompt": true,
   "allowedDomains": [
     "example.com",
     "localhost"

@@ -16,7 +16,7 @@ export type RedactionStrategy =
   | 'full-mask'      // Replace entire value with placeholder
   | 'partial-mask'   // Show first/last chars, mask middle
   | 'token-replace'  // Replace with typed token like <API_KEY>
-  | 'semantic';      // Replace with semantic placeholder like <EMAIL_1>
+  | 'semantic';      // Replace with semantic placeholder like <EMAIL_ADDRESS_1>
 
 export interface DetectionRule {
   id: string;
@@ -96,6 +96,8 @@ export type PromptGuardMode = 'block' | 'redact' | 'warn';
 export interface PrivacyGuardConfig {
   enabled: boolean;
   mode: PromptGuardMode;
+  /** In "redact" mode, also put the cleaned prompt on the clipboard. Default true. */
+  copyCleanedPrompt: boolean;
   allowedDomains: string[];
   disabledRules: string[];
   externalRulesJsonPath?: string;

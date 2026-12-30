@@ -49,7 +49,6 @@ export { RESERVED_EMAIL_DOMAINS };
 export declare function compileRulePattern(rule: DetectionRule): RegExp;
 export declare class PrivacyScanner {
     private rules;
-    private counterMap;
     private allowedDomains;
     private allowedValues;
     private allowedPatterns;
@@ -96,7 +95,15 @@ export declare class PrivacyScanner {
      */
     private redactText;
     /**
-     * Generate redacted placeholder
+     * Number the semantic placeholders per label: <EMAIL_ADDRESS_1>,
+     * <EMAIL_ADDRESS_2>, ... A repeated value keeps its number, so the reader can
+     * still tell which mentions refer to the same thing.
+     */
+    private numberPlaceholders;
+    /**
+     * Generate redacted placeholder. It is named after the rule, not its
+     * category, so Claude can tell what was removed: <EMAIL_ADDRESS_1>, not
+     * <PII_1>.
      */
     private generateRedaction;
     /**
