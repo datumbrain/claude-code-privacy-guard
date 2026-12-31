@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 
+	const version = __CCPG_VERSION__;
+	const releaseUrl = `https://github.com/datumbrain/claude-code-privacy-guard/releases/tag/${version}`;
 	const command = '/plugin marketplace add datumbrain/claude-code-privacy-guard';
 	let label = $state('Copy');
 
@@ -18,7 +20,7 @@
 <header class="hero">
   <div class="wrap">
     <div>
-      <div class="kicker">claude-code plugin / open source / local only</div>
+      <div class="kicker"><a href={releaseUrl}>v{version}</a> / claude-code plugin / open source / local only</div>
       <h1>Your agent reads more than you <em>type</em>.</h1>
       <p class="lede">One <code>cat .env</code> puts your credentials in the model's context. CCPG, the Claude Code Privacy Guard, checks every path a secret can take: prompts, tool calls, files and output. It blocks the leak before it reaches the AI, and redacts secrets out of whatever a command prints.</p>
       <div class="install">
